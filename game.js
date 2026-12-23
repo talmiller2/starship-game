@@ -280,7 +280,7 @@ function bombStep(s, dt) {
     else { thing.on(st.p, st.l, s.p); s.v.copy(thing.velAt(st.p.body, s.p)); s.p.addScaledVector(thing.face(st.p, st.n, st.l, tmp), .8); s.rs = 0; s.wob = 0; }
   } else {
     const to = V().copy(s.p).addScaledVector(s.v, dt), h = s.loose ? null : thing.ray(s.p, to, 1); s.p.copy(to);
-    if (h) { s.stuck = { p: h.part, l: h.local.clone(), n: h.nl.clone() }; s.p.copy(h.at); audio.clank(); audio.thud(1); shake(.6); say('Boomlink stuck to: ' + h.part.name); crew.scare(h.at, 52); const J = V().copy(s.v).sub(h.body.v).multiplyScalar(TUNE.shotMass); thing.impulse(h.body, h.at, J); thing.shove(h.part, h.at, J); }
+    if (h) { s.stuck = { p: h.part, l: h.local.clone(), n: h.nl.clone() }; s.p.copy(h.at); audio.clank(); audio.thud(1); shake(.6); say('Spicy Starlink stuck to: ' + h.part.name); crew.scare(h.at, 52); const J = V().copy(s.v).sub(h.body.v).multiplyScalar(TUNE.shotMass); thing.impulse(h.body, h.at, J); thing.shove(h.part, h.at, J); }
     else if (s.age > 6) s.fuse = Math.max(s.fuse, .01);
   }
   if (s.stuck || s.fuse > 0) s.fuse += dt;
@@ -382,7 +382,7 @@ const COACH = [
   { at: 'stick', touch: 'Fly around it: drag here with your left thumb.', desk: 'Fly around it: W A S D.', done: () => S.moved > .7 },
   { at: 'dist', touch: 'Go closer or back off with these.', desk: 'Go closer with R, back off with F.', done: () => S.ranged > .4 },
   { at: 'burn', touch: 'Boost: hold to light the engines and sweep round it. Steer with Move, and keep firing.', desk: 'Boost: hold Space to light the engines and sweep round it. Steer with W A S D, and keep firing.', done: () => S.boosted > .7 },
-  { at: 'bomb', touch: 'Boomlink: an explosive Starlink with a red lamp. Point at something, then tap this once.', desk: 'Boomlink: an explosive Starlink with a red lamp. Point at something, then press B.', done: () => S.bombs > 0 },
+  { at: 'bomb', touch: 'Spicy Starlink: an explosive one with a red lamp. Point at something, then tap this once.', desk: 'Spicy Starlink: an explosive one with a red lamp. Point at something, then press B.', done: () => S.bombs > 0 },
   { at: 'view', touch: 'View: look around the ship from any side. Tap it again to go back.', desk: 'V lets you drag around the ship to see any side, and V again goes back. Plus and minus zoom.', done: () => S.views > 0 && !look.on },
   { at: 'slowmo', touch: 'Slow motion is up here. Double-tap the right side to face the station again.', desk: 'Q is slow motion. C turns you back to face the station.', done: () => S.coachT > 6 || S.slowmo }
 ];
