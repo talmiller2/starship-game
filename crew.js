@@ -34,12 +34,12 @@ export class Crew {
   start(kinds, thing) {
     this.clear(); this.thing = thing; this.told = 0; const add = (o, jet) => { const a = { ...this.make(jet), jet, p: V(), v: V(), q: new THREE.Quaternion(), t: rnd(0, 9), state: 'work', cool: 0, ...o }; this.scene.add(a.g); this.list.push(a); return a; };
     for (const kind of kinds) {
-    for (const [name, dir, along] of JOBS[kind]) {
+    for (const [name, dir, along] of JOBS[kind] || []) {
       const part = thing.parts.find(p => p.obj === kind && p.name === name); if (!part) continue; const n = V(...dir).normalize(), c = part.c.clone(), ax = part.cyl?.ax || (part.h.x > part.h.y ? 'x' : 'y'); c[ax] += along;
       const reach = part.cyl && ax !== 'x' && ax !== 'y' ? part.cyl.r : part.cyl && !n[ax] ? part.cyl.r : Math.abs(n.x) * part.h.x + Math.abs(n.y) * part.h.y + Math.abs(n.z) * part.h.z;
       const at = c.clone().addScaledVector(n, reach + 1), hook = c.clone().addScaledVector(n, reach); hook[ax] += 4; add({ obj: kind, part, n, at, hook, home: part.body });
     }
-    for (let i = 0; i < FLYERS[kind]; i++) add({ obj: kind, orbit: rnd(0, 6), lane: i }, true);
+    for (let i = 0; i < (FLYERS[kind] || 0); i++) add({ obj: kind, orbit: rnd(0, 6), lane: i }, true);
     }
     this.total = this.list.length;
     this.step(.001, { pos: V(9e3) }, V());

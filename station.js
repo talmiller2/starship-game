@@ -24,7 +24,7 @@ export class Structure {
   constructor(scene, parts, on) {
     this.scene = scene; this.fx = on; this.parts = parts; this.joints = []; this.bodies = []; this.leaks = []; this.holes = []; this.t = 0; this.springs = [];
     parts.forEach((p, i) => {
-      const k = KIND[p.kind]; Object.assign(p, { id: i, k, hp: k.hp, alive: true, joints: [], near: new Set(), air: k.air || (p.fine && k.boom) ? 1 : 0, heat: 0, cold: 0, r: p.h.length() });
+      const k = KIND[p.kind]; Object.assign(p, { id: i, k, hp: k.hp * (p.tough || 1), alive: true, joints: [], near: new Set(), air: k.air || (p.fine && k.boom) ? 1 : 0, heat: 0, cold: 0, r: p.h.length() });
       this.shape(p);
     });
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {

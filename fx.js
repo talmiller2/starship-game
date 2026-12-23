@@ -93,19 +93,20 @@ export class Beam {
 function gasCones(noise, layers) {
   const g = new THREE.Group(), us = [];
   for (const L of layers) {
-    const u = { uT: { value: 0 }, uP: { value: 0 }, noise: { value: noise }, k: { value: L.k }, a: { value: new THREE.Color(L.a) }, b: { value: new THREE.Color(L.b) }, fall: { value: L.fall }, streak: { value: L.streak }, soft: { value: L.soft ?? 1.8 } };
+    const u = { uT: { value: 0 }, uP: { value: 0 }, noise: { value: noise }, k: { value: L.k }, a: { value: new THREE.Color(L.a) }, b: { value: new THREE.Color(L.b) }, fall: { value: L.fall }, streak: { value: L.streak }, soft: { value: L.soft ?? 1.8 }, beads: { value: L.beads || 0 } };
     us.push(u); const pts = [];
-    for (let i = 0; i <= 20; i++) { const t = i / 20; pts.push(new THREE.Vector2(L.r0 + (L.r1 - L.r0) * Math.pow(t, L.bend ?? .8), L.len * t)); }
+    for (let i = 0; i <= (L.beads ? 72 : 20); i++) { const t = i / (L.beads ? 72 : 20); pts.push(new THREE.Vector2(L.r0 + (L.r1 - L.r0) * Math.pow(t, L.bend ?? .8), L.len * t)); if (L.beads) pts.at(-1).x *= 1 - .34 * Math.cos(6.2832 * t * L.beads) * (1 - t); }
     const geo = new THREE.LatheGeometry(pts, 48).rotateX(Math.PI / 2);
     for (const [x, y] of L.at ?? [[0, 0]]) {
       const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
         uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         vertexShader: `varying vec2 u; varying vec3 n,e; uniform float uP; void main(){ u=uv; vec3 p=position; p*=mix(.25,1.,uP); vec4 m=modelViewMatrix*vec4(p,1.); n=normalMatrix*normal; e=-m.xyz; gl_Position=projectionMatrix*m; }`,
-        fragmentShader: `varying vec2 u; varying vec3 n,e; uniform float uT,uP,k,fall,streak,soft; uniform vec3 a,b; uniform sampler2D noise;
+        fragmentShader: `varying vec2 u; varying vec3 n,e; uniform float uT,uP,k,fall,streak,soft,beads; uniform vec3 a,b; uniform sampler2D noise;
           void main(){ float t=clamp(u.y,0.,1.);
             float f=pow(clamp(abs(dot(n,e))/max(length(n)*length(e),1e-4),0.,1.),soft);
             float s=texture2D(noise,vec2(u.x*3.,t*.5-uT*2.3)).r, s2=texture2D(noise,vec2(u.x*9.,t*.9-uT*3.7)).r;
             float d=pow(1.-t,fall)*smoothstep(0.,.02,t)*mix(1.,clamp((s*.65+s2*.55-.32)*2.2,0.,2.),streak);
+            if(beads>0.){ float c=.5+.5*cos(6.2832*t*beads); d*=.42+1.25*pow(c,5.); }  // shock cells: bright where the jet pinches in
             gl_FragColor=vec4(clamp(mix(a,b,clamp(t*1.6,0.,1.))*d*f*k*uP,0.,12.),1.);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -116,13 +117,16 @@ function gasCones(noise, layers) {
   return { group: g, set(p, t) { g.visible = p > .01; for (const u of us) { u.uP.value = p; u.uT.value = t; } } };
 }
 const ringOf = (n, r, o) => Array.from({ length: n }, (_, i) => [Math.cos(o + i * 2 * Math.PI / n) * r, Math.sin(o + i * 2 * Math.PI / n) * r]);
-// Methane and oxygen in vacuum: hard bright cores at the bells, then a huge thin fan.
-export const buildPlume = noise => gasCones(noise, [
-  { r0: 1.1, r1: 2.6, len: 26, k: 5, a: '#dfe6ff', b: '#8d8cff', fall: 1.5, streak: .15, at: ringOf(3, 2.75, .3 + Math.PI / 3), soft: 1.2 },
-  { r0: .7, r1: 1.8, len: 22, k: 5, a: '#ffe9dc', b: '#a58cff', fall: 1.5, streak: .15, at: ringOf(3, 1.15, .3), soft: 1.2 },
-  { r0: 3.4, r1: 17, len: 130, k: 3.2, a: '#a9b4ff', b: '#d27bd6', fall: 1.9, streak: .45 },
-  { r0: 4, r1: 46, len: 210, k: 1.35, a: '#7f9dff', b: '#c072b8', fall: 2.1, streak: .7, bend: .62 }
+// Methane and oxygen, as in footage from orbit: the flame is mostly clear. You see a hot glow in each bell, a thin blue jet whose shock
+// cells fade within a few bell widths, and around it only a faint veil of gas.
+const engines = (bells, r, R, noise) => gasCones(noise, [
+  { r0: r * .8, r1: r * .1, len: r * 2.2, k: 1.7, a: '#ffe6cf', b: '#9db4ff', fall: 1.3, streak: 0, at: bells, soft: 1.1 },
+  { r0: r * .72, r1: r * .42, len: r * 21, k: 1.05, a: '#e6e2ff', b: '#6f86ff', fall: 1.9, streak: .15, at: bells, soft: 1.5, beads: 6 },
+  { r0: r * .95, r1: r * 2.7, len: r * 24, k: .15, a: '#a9b8ff', b: '#8a78d8', fall: 1.6, streak: .3, at: bells, soft: 1.6 },
+  { r0: R, r1: R * 4.6, len: R * 18, k: .26, a: '#8fa4ff', b: '#a07ac8', fall: 2.2, streak: .5, bend: .7 }
 ]);
+export const buildPlume = noise => engines([...ringOf(3, 2.75, .3 + Math.PI / 3), ...ringOf(3, 1.15, .3)], 1.05, 3.4, noise);
+export const buildNinePlume = noise => engines([[0, 0], ...ringOf(8, 2.45, 0)], .62, 2.9, noise);
 // Cold propellant venting from a side port: wide, pale, streaky.
 export const buildVent = noise => gasCones(noise, [
   { r0: .5, r1: 9, len: 46, k: 2.1, a: '#ffffff', b: '#cfe6ff', fall: 1.7, streak: .4 },

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { shuttle } from './shuttle.js';
+import { neutronParts } from './neutron.js';
 import { profile, skinPiece, fittings, engines, tiled, SLOT, SLOT_HALF } from './starship.js';
 
 const canvasTex = (w, h, draw, srgb = true) => {
@@ -358,10 +359,10 @@ const NAMES = {
 export function buildObject(which, DEF, MS) {
   const finish = (n, o) => {
     const box = new THREE.Box3().setFromObject(n), c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3()).multiplyScalar(.5); h.max(new THREE.Vector3(.12, .12, .12));
-    n.children.forEach(m => m.geometry.translate(-c.x, -c.y, -c.z)); const fine = /^(Shuttle|Payload bay door|Starship|Dragon)/.test(o.name);  // hit on their true outline
+    n.children.forEach(m => m.geometry.translate(-c.x, -c.y, -c.z)); const fine = /^(Shuttle|Payload bay door|Starship|Dragon|Neutron|Hungry|Satellite dispenser)/.test(o.name);  // hit on their true outline
     return { ...o, node: n, c, h, fine, guts: /^Shuttle (cabin|engines)/.test(o.name) ? 2 : 0 };
   };
-  const k = 1; if (which !== 'webb') return (which === 'iss' ? issParts : hubbleParts)(MS).map(({ mats, ...o }) => {
+  const k = 1; if (which !== 'webb') return ({ iss: issParts, hubble: hubbleParts, neutron: neutronParts })[which](MS).map(({ mats, ...o }) => {
     const n = new THREE.Group(); for (const [mat, ...geos] of mats) n.add(new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos.map(x => x.index ? x.toNonIndexed() : x)) : geos[0], mat)); n.children.forEach(m => m.geometry.scale(k, k, k)); if (o.cyl) o.cyl = { ax: o.cyl.ax, r: o.cyl.r * k }; if (o.span) o.span *= k; return finish(n, o);
   });
   const d = DEF[which]; return d.parts.map((p, i) => {
