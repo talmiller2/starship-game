@@ -167,7 +167,7 @@ export function buildWorld(tex, noise) {
         c+=vec3(.3,.05,.16)*smoothstep(.6,.72,k3*.5+k2*.5)*exp(-bb*bb*110.);
         // Unresolved stars give the bright parts a fine grain.
         g*=.72+.9*pow(texture2D(noise,p*37.).r,2.);
-        gl_FragColor=vec4(clamp(c*g*(.26+.17*near),0.,4.),1.);
+        gl_FragColor=vec4(clamp(c*g*(.13+.085*near),0.,4.),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
