@@ -216,7 +216,7 @@ function flyFree(mx, my, dt) {
   // With the stick released the flight computer matches speed with the object.
   tmp.copy(ship.vel).sub(focusV).multiplyScalar(Math.exp(-TUNE.drag * dt)); ship.vel.copy(focusV).add(tmp); ship.pos.addScaledVector(ship.vel, dt);
   const pts = [-20, -10, 0, 10, 20].map(z => V(0, 0, z).applyQuaternion(ship.quat).add(ship.pos)), hit = thing.shipContact(pts, 4.7, ship, 160);
-  if (hit > 1.4 && S.inv <= 0) { const o = thing.bumped; shards.burst(o.at, focusV, 10, 18, .7); for (let i = 0; i < 16; i++) glow.emit(o.at.x, o.at.y, o.at.z, rnd(-26, 26) + focusV.x, rnd(-26, 26) + focusV.y, rnd(-26, 26) + focusV.z, rnd(.3, .9), rnd(.4, 1), 0, 4, 1.8, .6, 1); audio.impact(.8); hurt(clamp(hit * 1.7, 3, 34)); say((o.loose ? 'Hit by debris: ' : 'You bumped the ') + o.p.name.replace(/^(?!S\d|P\d|Dragon|Shuttle|Kibo|Colum|Zar|Zv|Star|Quest|Dest)./, c => c.toLowerCase())); crew.scare(o.at, 22); }
+  if (hit > 1.4 && S.inv <= 0) { const o = thing.bumped; shards.burst(o.at, focusV, 10, 18, .7); for (let i = 0; i < 16; i++) glow.emit(o.at.x, o.at.y, o.at.z, rnd(-26, 26) + focusV.x, rnd(-26, 26) + focusV.y, rnd(-26, 26) + focusV.z, rnd(.3, .9), rnd(.4, 1), 0, 4, 1.8, .6, 1); audio.impact(.8); hurt(o.loose ? clamp(hit * 1.7, 3, 34) : clamp(hit * 3.2, 6, 70)); say((o.loose ? 'Hit by debris: ' : 'You bumped the ') + o.p.name.replace(/^(?!S\d|P\d|Dragon|Shuttle|Kibo|Colum|Zar|Zv|Star|Quest|Dest)./, c => c.toLowerCase())); crew.scare(o.at, 22); }
   S.gap = Math.max(0, Math.min(...pts.map(p => thing.clearance(p))) - 4.7); S.hull = Math.min(100, S.hull + .7 * dt);
 }
 function aimFree(dt) {

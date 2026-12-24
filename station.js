@@ -286,7 +286,8 @@ export class Structure {
   }
   // Room left between a point and the closest part.
   clearance(w) { let best = 1e9; const l = V(); for (const b of this.bodies) { if (w.distanceTo(b.pos) - b.rad > best) continue; this.toLocal(b, w, O); for (const p of b.parts) { this.unbend(p, O, l); const x = Math.max(0, Math.abs(l.x - p.c.x) - p.h.x), y = Math.max(0, Math.abs(l.y - p.c.y) - p.h.y), z = Math.max(0, Math.abs(l.z - p.c.z) - p.h.z); best = Math.min(best, Math.hypot(x, y, z)); } } return best; }
-  // Ship hull, as a row of spheres. Returns the hardest bump.
+  // Ship hull, as a row of spheres. Returns the hardest bump. The ship is a thin steel tank, so it is the one that crumples:
+  // the station takes the push, a shallow dent and a little strain.
   shipContact(pts, r, ship, mass) {
     let worst = 0; this.bumped = null; const l = V(), n = V();
     for (const b of this.bodies) if (b !== this.skip) for (const s of pts) {
@@ -295,7 +296,7 @@ export class Structure {
         if (O.distanceTo(p.C) > p.r + r + .5) continue; this.unbend(p, O, l);
         const q = V(Math.min(Math.max(l.x, p.c.x - p.h.x), p.c.x + p.h.x), Math.min(Math.max(l.y, p.c.y - p.h.y), p.c.y + p.h.y), Math.min(Math.max(l.z, p.c.z - p.h.z), p.c.z + p.h.z)); n.copy(l).sub(q); const d = n.length(); if (d > r) continue;
         if (d < 1e-4) n.copy(l).sub(p.c); n.normalize().applyQuaternion(p.Q).applyQuaternion(b.q); const at = this.toWorld(b, V().copy(q).sub(p.c).applyQuaternion(p.Q).add(p.C)), vn = V().copy(ship.vel).sub(this.velAt(b, at)).dot(n); ship.pos.addScaledVector(n, (r - d) * .5); if (vn >= 0) continue;
-        const j = -1.2 * vn / (1 / mass + 1 / b.m); ship.vel.addScaledVector(n, j / mass); const F = n.clone().multiplyScalar(-j); this.impulse(b, at, F); this.shove(p, at, F, .5); if (vn < -2.5) this.dent(p, q, V().copy(l).sub(q).normalize().negate(), 4, Math.min(.8, -vn * .06)); for (const o of p.joints) o.hp -= j * .12; this.damage(p, -vn * 3); if (-vn > worst) { worst = -vn; this.bumped = { p, at, loose: b !== this.main(b.obj) }; } if (vn < -2) this.fx.bump(at, b.v.clone(), -vn);
+        const j = -1.2 * vn / (1 / mass + 1 / b.m); ship.vel.addScaledVector(n, j / mass); const F = n.clone().multiplyScalar(-j); this.impulse(b, at, F); this.shove(p, at, F, .15); if (vn < -2.5) this.dent(p, q, V().copy(l).sub(q).normalize().negate(), 4, Math.min(.35, -vn * .02)); for (const o of p.joints) o.hp -= j * .03; this.damage(p, -vn * .8); if (-vn > worst) { worst = -vn; this.bumped = { p, at, loose: b !== this.main(b.obj) }; } if (vn < -2) this.fx.bump(at, b.v.clone(), -vn);
       }
     } return worst;
   }
