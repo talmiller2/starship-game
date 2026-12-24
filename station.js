@@ -22,7 +22,7 @@ const KIND = {
 export class Structure {
   // parts: [{ name, kind, mass, node, c, h, cyl, wing, s }], on: callbacks for effects
   constructor(scene, parts, on) {
-    this.scene = scene; this.fx = on; this.parts = parts; this.joints = []; this.bodies = []; this.leaks = []; this.holes = []; this.t = 0; this.springs = [];
+    this.scene = scene; this.fx = on; this.parts = parts; this.joints = []; this.bodies = []; this.leaks = []; this.holes = []; this.wounds = []; this.t = 0; this.springs = [];
     parts.forEach((p, i) => {
       const k = KIND[p.kind]; Object.assign(p, { id: i, k, hp: k.hp * (p.tough || 1), alive: true, joints: [], near: new Set(), air: k.air || (p.fine && k.boom) ? 1 : 0, heat: 0, cold: 0, r: p.h.length() });
       this.shape(p);
@@ -158,9 +158,16 @@ export class Structure {
     const way = into ? into.clone().applyQuaternion(iq.copy(b.q).invert()).applyQuaternion(iq.copy(p.Q).invert()).normalize() : h.nl.clone().negate();
     const cut = (p.fine || p.cyl) && !p.k.thin && gougeMesh(p, h.local.clone().sub(p.c), way, Math.max(wide, hole * 1.9), hole * rnd(.8, 1.1)); if (cut && p.flex) p.redraw = true;
     if (dent) this.dent(p, h.local, way, wide, dent);
+    if (dent || hole) { if (this.wounds.length > 90) this.wounds.shift(); this.wounds.push({ p, l: h.local.clone(), n: h.nl.clone(), t: this.t }); }
     this.damage(p, dmg * (p.fine ? 1.5 : 1));
     if (hole && !cut && (p.k.thin || p.cyl)) { if (this.holes.length > 220) this.holes.shift(); this.holes.push({ p, l: h.local.clone().addScaledVector(h.nl, .06 - dent * .9), n: h.nl.clone(), s: hole * (p.k.thin ? rnd(.8, 1.3) : rnd(.5, .95)), a: rnd(0, 6), t: this.t - (p.k.thin ? 9 : 0) }); }
     if (hole && p.air > .05 && p.alive && this.leaks.filter(o => o.p === p).length < 3) this.leaks.push({ p, l: h.local.clone(), n: h.nl.clone().add(V().randomDirection().multiplyScalar(.35)).normalize(), k: rnd(.7, 1.2) });
+  }
+  // Everywhere that has been hit, for the repair crew to work through.
+  // A patch closes the holes and leaks around it and gives the part and its joints back some strength, but bent metal stays bent.
+  mend(p, l, r = 3.2) {
+    const far = o => o.p !== p || o.l.distanceTo(l) > r; this.leaks = this.leaks.filter(far); this.holes = this.holes.filter(far); this.wounds = this.wounds.filter(far);
+    const top = p.k.hp * (p.tough || 1); p.hp = Math.min(top, p.hp + top * .4); for (const j of p.joints) if (j.hp > 0) j.hp = Math.min(j.max, j.hp + j.max * .25);
   }
   // Metal can only be pushed in so far before it simply tears.
   dent(p, l, dir, R, D) {
@@ -221,7 +228,7 @@ export class Structure {
     for (const p of dead) if (p.halves) { const [a, c] = p.halves; if (a.body !== c.body) { const at = this.on(p, p.weak), n = V().copy(this.mid(c)).sub(this.mid(a)).normalize().multiplyScalar(Math.min(a.body.m, c.body.m) * (1 + 2.5 * p.air)); this.impulse(c.body, at, n); this.impulse(a.body, at, n.negate()); } }
     for (const p of dead) if (p.k.air && p.air > .2) { const at = this.mid(p); this.blast(at, 11, 26 * p.air, 14 * p.air); }
     for (const p of dead) if (p.k.boom) { this.explode(p.halves ? this.on(p, p.weak) : this.mid(p), p.fine ? 800 : 1500); }
-    this.leaks = this.leaks.filter(l => l.p.alive); this.holes = this.holes.filter(h => h.p.alive);
+    this.leaks = this.leaks.filter(l => l.p.alive); this.holes = this.holes.filter(h => h.p.alive); this.wounds = this.wounds.filter(w => w.p.alive);
     for (const j of this.joints) if (j.hp <= 0 && !j.gone) { j.gone = 1; if (j.a.alive && j.b.alive && j.a.body !== j.b.body) { const at = this.on(j.a, j.at); this.fx.snap(j, at, this.velAt(j.a.body, at)); const n = V().copy(j.b.body.pos).sub(j.a.body.pos).normalize().multiplyScalar(Math.min(j.a.body.m, j.b.body.m) * .9); this.impulse(j.b.body, at, n); this.impulse(j.a.body, at, n.negate()); } }
   }
 
@@ -257,7 +264,7 @@ export class Structure {
     for (const b of this.bodies) { b.pos.addScaledVector(b.v, dt); const w = b.w.length(); if (w > 1e-6) { b.q.premultiply(q.setFromAxisAngle(ax.copy(b.w).multiplyScalar(1 / w), w * dt)).normalize(); this.setW(b); } }
     // Spin pulls outward on every joint.
     for (const j of this.joints) if (j.hp > 0 && j.a.alive && j.b.alive) {
-      const b = j.a.body, w2 = b.w.lengthSq(); if (w2 > .01) { const p = j.a.mass < j.b.mass ? j.a : j.b, load = p.mass * w2 * p.C.distanceTo(b.com); j.hp -= Math.max(0, load - j.max * .12) * dt * 1.5; }
+      const b = j.a.body, w2 = b.w.lengthSq(); if (w2 > .01 && !b.braced) { const p = j.a.mass < j.b.mass ? j.a : j.b, load = p.mass * w2 * p.C.distanceTo(b.com); j.hp -= Math.max(0, load - j.max * .12) * dt * 1.5; }
       if (j.hp <= 0) this.dirty = true;
     } else if (j.hp <= 0 && !j.gone) this.dirty = true;
     this.flexStep(dt); this.collide(); if (this.dirty) this.rebuild();
@@ -282,7 +289,7 @@ export class Structure {
   // Ship hull, as a row of spheres. Returns the hardest bump.
   shipContact(pts, r, ship, mass) {
     let worst = 0; this.bumped = null; const l = V(), n = V();
-    for (const b of this.bodies) for (const s of pts) {
+    for (const b of this.bodies) if (b !== this.skip) for (const s of pts) {
       if (s.distanceTo(b.pos) > b.rad + r) continue; this.toLocal(b, s, O);
       for (const p of b.parts) {
         if (O.distanceTo(p.C) > p.r + r + .5) continue; this.unbend(p, O, l);

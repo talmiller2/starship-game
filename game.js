@@ -19,7 +19,7 @@ const TUNE = {
   turnStiff: 70, turnDamp: 14.5, turnMax: 60, hurtShield: .7,
   accel: 30, drag: 1.15, far: 300, start: { iss: 118, hubble: 44, webb: 52, neutron: 84 }, close: { iss: [28, 64], hubble: [13, 26], webb: [16, 32], neutron: [26, 52] }, shotSpeed: 125, shotMass: .62, shotDamage: 22, slow: .16,
   boost: 95, boostCost: 22, fuelBack: 16,
-  bombSpeed: 78, bombWait: 7, bombFuse: 1.3,
+  bombSpeed: 78, bombWait: 7, bombFuse: 1.3, raceFuse: 4, throwSpeed: 34,
   // Half a tonne of explosive: momentum in tonne metres per second, shared between the gas and the shattered satellite.
   bombGas: 2000, bombMetal: 1500, bombPieces: 150, tankGas: 1500, tankMetal: 260, tankPieces: 40
 };
@@ -192,11 +192,13 @@ function turnBy(px, py) { const k = .0036 * 412 / Math.min(W, H, 620) * (aim.par
 function flyFree(mx, my, dt) {
   const K = input.keys, mz2 = clamp((input.closer || K.r ? 1 : 0) - (input.back || K.f ? 1 : 0), -1, 1);
   if (S.cur.k === 'neutron' && nt.inbound) { tmp.copy(nt.park); tmp2.set(0, 0, 0); } else if ((S.cur.broken > .55 || focus.distanceTo(mainPiece().pos) > 40) && thing.bodies.length) { const m = mainPiece(); tmp.copy(m.pos); tmp2.copy(m.v); } else thing.cloud(focus, tmp, tmp2, S.cur.k);  // late on, stay with the piece that still counts
+  const hunted = nt.hunting && S.cur.k === 'neutron'; if (hunted) tmp2.set(0, 0, 0);  // it comes to you, so the flight computer stops matching it
   focus.lerp(tmp, damp(2.5, dt)); focusV.lerp(tmp2, damp(2.5, dt));
   // Far out, the ship circles the object. Close in, it simply flies where you point it, and everything slows down.
   const d = ship.pos.distanceTo(focus), far = near(d, ...TUNE.close[S.cur.k]), el = -basisF.y; viewBasis(damp(7, dt) * far); const ahead = V().copy(vF).lerp(basisF, far).normalize();
   heading(); if (mx || my) S.moved += dt; if (mz2) S.ranged += dt;
   push.copy(vR).multiplyScalar(mx).addScaledVector(vU, my).addScaledVector(ahead, mz2 * (.6 + .4 * far) * (mz2 > 0 ? 1 + clamp((d - 150) / 60, 0, 8) : 1)).multiplyScalar(.5 + .5 * far);
+  if (hunted && !mz2) { hold.copy(ship.pos).sub(focus); S.range = clamp(hold.length(), 1, TUNE.far); }
   if (d > TUNE.far && mz2 <= 0) ship.vel.addScaledVector(basisF, 30 * dt);
   if (far > .5 && Math.abs(el) > .8 && my * el > 0) push.addScaledVector(basisU, -my);
   // Straight above or below, the ship can't be pointed at the object, so it slides off to one side by itself.
@@ -250,6 +252,7 @@ function shotsFree(dt) {
     if (s.stuckIn) { const e = s.stuckIn, q = e.p.halves && e.p.halves[+(e.l[e.p.ax] > e.p.weak[e.p.ax])]; if (q) e.p = q; if (e.p.alive) { thing.on(e.p, e.l, s.p); s.v.copy(thing.velAt(e.p.body, s.p)); s.q.copy(e.p.body.q).multiply(e.p.Q).multiply(e.q); } else { s.stuckIn = null; s.spent = 1; s.age = 0; s.rs = rnd(-4, 4); s.v.addScaledVector(tmp.randomDirection(), 6); } continue; }
     if (s.age > (s.spent ? 9 : 7)) { shots.splice(i, 1); continue; }
     const to = V().copy(s.p).addScaledVector(s.v, dt); if (s.spent) { s.p.copy(to); continue; }
+    if (S.live?.thrown && passes(s.p, to, S.live.p, 3)) { S.live.fuse = 99; landed(s); s.spent = 1; s.age = 0; s.p.copy(to); say('You shot it out of the sky'); continue; }
     crew.hit(s.p, to, s.v, 2.4); if (nt.hit(s.p, to, s.v)) { landed(s); s.spent = 1; s.age = 0; s.rs = rnd(-9, 9); s.v.multiplyScalar(.6); s.p.copy(to); continue; } const h = thing.ray(s.p, to, .5); if (!h || h.part === s.through) { s.p.copy(to); continue; }
     const p = h.part, vb = thing.velAt(h.body, h.at), rel = V().copy(s.v).sub(vb), m = TUNE.shotMass, sp = rel.length(), thin = p.k.thin; S.shots++; landed(s);
     const into = rel.clone().multiplyScalar(1 / sp), l = h.local, mast = p.wing && /^Solar wing/.test(p.name) && Math.abs(l.x - p.c.x) < 1.5, power = clamp(sp / 125, .2, 1.4), loud = clamp(1.15 - h.at.distanceTo(ship.pos) / 420, .4, 1);
@@ -284,22 +287,30 @@ function dropBomb() {
   if (shots.length >= NS) shots.shift(); S.live = { p: mz.clone(), v: slotN.clone().multiplyScalar(TUNE.bombSpeed).add(ship.vel), q: ship.quat.clone().multiply(LAY), rs: 1.4, wob: 0, age: 0, bomb: 1, fuse: 0, tick: 0 }; shots.push(S.live); S.bombs++; S.spentSpicy++;
   ship.vel.addScaledVector(slotN, opts.recoil === 'off' ? 0 : -6); shake(.9); audio.bombAway(); navigator.vibrate?.(40); input.bomb = false;
 }
+// An astronaut pried it off: it comes back at where the ship is going to be, so moving away or shooting it both work.
+function throwBack(s) {
+  const to = V().copy(ship.pos).sub(s.p), t = to.length() / Math.max(TUNE.throwSpeed, to.length() / 4); s.stuck = null; s.loose = 1; s.thrown = t + .5; s.fuse = .01; s.v.copy(ship.vel).addScaledVector(to, 1 / t); s.rs = 5; s.wob = 1.5;
+  audio.whoosh?.(); audio.alarm(); say('They threw it back! Shoot it or get out of the way'); navigator.vibrate?.([30, 40, 30]);
+}
+const onShip = (p, pad) => { const l = tmp3.copy(p).sub(ship.pos).applyQuaternion(q1.copy(ship.quat).invert()); return Math.abs(l.z) < 26 + pad && Math.hypot(l.x, l.y) < 4.6 + pad; };
+const passes = (a, b, p, r) => { const d = tmp2.copy(b).sub(a), t = clamp(tmp3.copy(p).sub(a).dot(d) / (d.lengthSq() || 1), 0, 1); return tmp3.copy(a).addScaledVector(d, t).distanceTo(p) < r; };
 function bombStep(s, dt) {
   if (s.stuck) {
     const st = s.stuck, hv = st.p.halves; if (hv) st.p = hv[+(st.l[st.p.ax] > st.p.weak[st.p.ax])]; if (!st.p.alive) { s.stuck = null; s.v.copy(st.p.body.v); s.fuse = Math.max(s.fuse, TUNE.bombFuse * .6); s.loose = 1; }
     else { thing.on(st.p, st.l, s.p); s.v.copy(thing.velAt(st.p.body, s.p)); s.p.addScaledVector(thing.face(st.p, st.n, st.l, tmp), .8); s.rs = 0; s.wob = 0; }
   } else {
     const to = V().copy(s.p).addScaledVector(s.v, dt), h = s.loose ? null : thing.ray(s.p, to, 1); s.p.copy(to);
-    if (h) { s.stuck = { p: h.part, l: h.local.clone(), n: h.nl.clone() }; s.p.copy(h.at); audio.clank(); audio.thud(1); shake(.6); say('Spicy Starlink stuck to: ' + h.part.name); crew.scare(h.at, 52); const J = V().copy(s.v).sub(h.body.v).multiplyScalar(TUNE.shotMass); thing.impulse(h.body, h.at, J); thing.shove(h.part, h.at, J); }
+    if (h) { s.stuck = { p: h.part, l: h.local.clone(), n: h.nl.clone() }; s.p.copy(h.at); audio.clank(); audio.thud(1); shake(.6); s.racer = crew.defuse(s, h.at, h.n); say(s.racer ? 'An astronaut is going for your Spicy Starlink. Shoot near them!' : 'Spicy Starlink stuck to: ' + h.part.name); crew.scare(h.at, 52); const J = V().copy(s.v).sub(h.body.v).multiplyScalar(TUNE.shotMass); thing.impulse(h.body, h.at, J); thing.shove(h.part, h.at, J); }
     else if (s.age > 6) s.fuse = Math.max(s.fuse, .01);
   }
-  if (s.stuck || s.fuse > 0) s.fuse += dt;
+  if (s.stuck || s.fuse > 0) s.fuse += dt; if (s.thrown && onShip(s.p, 3)) s.fuse = 99;
+  const long = s.thrown ? s.thrown : s.racer?.state === 'defuse' ? TUNE.raceFuse : TUNE.bombFuse;
   // The only thing that gives it away: a small red lamp that blinks and beeps, faster and faster once it has landed.
-  const f = s.fuse / TUNE.bombFuse; s.tick -= dt; if (s.tick <= 0) { s.tick = s.fuse > 0 ? .19 - .14 * f : .5; s.lit = s.fuse > 0 ? .07 : .16; audio.tick(f); } s.lit -= dt;
+  const f = Math.min(1, s.fuse / long); s.tick -= dt; if (s.tick <= 0) { s.tick = s.fuse > 0 ? .19 - .14 * f : .5; s.lit = s.fuse > 0 ? .07 : .16; audio.tick(f); } s.lit -= dt;
   if (s.lit > 0) for (const y of [-1, 1]) { tmp.set(0, y, 0).applyQuaternion(s.q).add(s.p); glow.emit(tmp.x, tmp.y, tmp.z, s.v.x, s.v.y, s.v.z, .04, 3.4 + 3 * f, 0, 5, .3, .22, .9); }
   if (f < 1) return false;
   const at = s.p.clone(), v = s.v.clone(); if (s.stuck) at.addScaledVector(thing.face(s.stuck.p, s.stuck.n, s.stuck.l, tmp), .4); S.live = null; S.bomb = TUNE.bombWait; S.slow = 1.5;
-  bang(at, v, 1); thing.explode(at, TUNE.bombGas, true); fragments(at, v, TUNE.bombPieces, TUNE.bombMetal, 170, 520); gasOnShip(at, TUNE.bombGas); return true;
+  bang(at, v, 1); thing.explode(at, TUNE.bombGas, true); fragments(at, v, s.thrown ? TUNE.bombPieces / 6 | 0 : TUNE.bombPieces, TUNE.bombMetal, 170, 520); gasOnShip(at, TUNE.bombGas); return true;
 }
 // What an explosion does in a vacuum. There is no air to carry a shock wave, so only two things reach anyone: gas, which thins out with
 // the square of the distance, and pieces of metal, which fly in straight lines at full speed until something stops them.
@@ -383,7 +394,7 @@ function hudFree() {
   // Once it is mostly in pieces, point at the one that still counts, even when it has drifted off the screen.
   const big = $('big'), on = S.cur.broken > .55 && S.cur.broken < 1 && !(S.cur.k === 'neutron' && nt.wreck >= 1) && !S.done && !S.winT && thing.bodies.length; big.classList.toggle('on', !!on); if (on) pin(big, mainPiece().pos);
   const n = thing.bodies.length; set('score', 'text', Math.floor(S.broken * 100) + '%'); set('mult', 'text', 'destroyed' + (n > 1 ? `, ${n} pieces` : '')); set('crew', 'text', `${clock(S.time)}, ${Math.round(S.gap)} m away`); set('spent', 'text', `Spent: ${NF.format(S.spentLinks)} Starlinks, ${S.spentSpicy} spicy`);
-  set('pests', 'text', !nt.on ? '' : S.cling ? `${S.cling} on your hull. Boost!` : nt.left ? `${nt.left} small satellite${nt.left > 1 ? 's' : ''} loose` : ''); set('hullv', 'text', Math.ceil(Math.max(0, S.hull)) + '%');
+  set('pests', 'text', !nt.on ? '' : nt.biting ? 'In Neutron\'s mouth. Boost!' : S.cling ? `${S.cling} on your hull. Boost!` : nt.left ? `${nt.left} small satellite${nt.left > 1 ? 's' : ''} loose` : ''); set('hullv', 'text', Math.ceil(Math.max(0, S.hull)) + '%');
   const p = aim.part && aim.part.alive ? aim.part : null; $('tag').style.opacity = p || aim.pest ? 1 : 0; if (aim.pest) { set('tag', 'text', 'Small satellite'); $('tag').style.transform = $('ret').style.transform; }
   if (p) { const leak = thing.leaks.some(l => l.p === p); set('tag', 'text', p.name + (leak ? `, losing air ${Math.round(p.air * 100)}%` : p.cold > 1 ? ', brittle' : '')); $('tag').style.transform = $('ret').style.transform; }
 }
@@ -391,19 +402,20 @@ function hudFree() {
 /* ---------- First-flight walkthrough ---------- */
 const COACH = [
   { at: 'turnpad', touch: 'Turn the ship: drag anywhere on the right. It points at the circle.', desk: 'Turn the ship: move the mouse. Push past the edges to turn further.', done: () => S.turned > .22 || (input.mouse && S.coachT > 3.5) },
-  { at: 'fire', touch: 'Deploy Starlinks: hold this. Slide your thumb while holding to keep aiming.', desk: 'Deploy Starlinks: hold the left mouse button.', done: () => S.deployed > 3 },
+  { at: 'fire', touch: 'Deploy Starlinks: hold this with your left thumb and aim with your right.', desk: 'Deploy Starlinks: hold the left mouse button.', done: () => S.deployed > 3 },
   { at: 'stick', touch: 'Fly around it: drag here with your left thumb.', desk: 'Fly around it: W A S D.', done: () => S.moved > .7 },
-  { at: 'dist', touch: 'Go closer or back off with these.', desk: 'Go closer with R, back off with F.', done: () => S.ranged > .4 },
-  { at: 'burn', touch: 'Boost: hold to light the engines and sweep round it. Steer with Move, and keep firing.', desk: 'Boost: hold Space to light the engines and sweep round it. Steer with W A S D, and keep firing.', done: () => S.boosted > .7 },
+  { at: 'closer', touch: 'Approach takes you closer, Retreat backs you away. Hold either one.', desk: 'Go closer with R, back off with F.', done: () => S.ranged > .4 },
+  { at: 'burn', touch: 'Boost: hold to light the engines and sweep round it, let go to stop. Steer with Move.', desk: 'Boost: hold Space to light the engines and sweep round it. Steer with W A S D, and keep firing.', done: () => S.boosted > .7 },
   { at: 'bomb', touch: 'Spicy Starlink: an explosive one with a red lamp. Point at something, then tap this once.', desk: 'Spicy Starlink: an explosive one with a red lamp. Point at something, then press B.', done: () => S.bombs > 0 },
   { at: 'view', touch: 'View: look around the ship from any side. Tap it again to go back.', desk: 'V lets you drag around the ship to see any side, and V again goes back. Plus and minus zoom.', done: () => S.views > 0 && !look.on },
   { at: 'slowmo', touch: 'Slow motion is up here. Double-tap the right side to face the station again.', desk: 'Q is slow motion. C turns you back to face the station.', done: () => S.coachT > 6 || S.slowmo }
 ];
 function coachStart(force) { S.coach = force || !store.get('taught', false) ? 0 : -1; S.coachT = 0; document.body.classList.toggle('teaching', S.coach >= 0); }
 function coachEnd() { S.coach = -1; store.set('taught', true); $('coach').classList.remove('on'); document.body.classList.remove('teaching'); }
+function coachNext() { S.coachT = 0; if (++S.coach >= COACH.length) coachEnd(); if (COACH[S.coach]?.at !== 'view') setLook(false); }
 function coachStep(dt) {
   if (game !== 'orbit' || !(S.coach >= 0)) { $('coach').classList.remove('on'); return; } const c = COACH[S.coach]; S.coachT += dt;
-  if (S.coachT > .5 && c.done()) { S.coach++; S.coachT = 0; audio.beep(); if (S.coach >= COACH.length) coachEnd(); return; }
+  if (S.coachT > .5 && c.done()) { audio.beep(); coachNext(); return; }
   set('coacht', 'text', touch ? c.touch : c.desk); set('coachn', 'text', `${S.coach + 1} of ${COACH.length}`); $('coach').classList.add('on');
   const show2 = touch || c.at === 'slowmo'; $('halo').style.opacity = show2 ? 1 : 0; if (show2) { const b = $(c.at).getBoundingClientRect(), z = Math.max(b.width, b.height) + 18; $('halo').style.cssText = `opacity:1;width:${z}px;height:${z}px;left:${b.left + b.width / 2 - z / 2}px;top:${b.top + b.height / 2 - z / 2}px`; }
 }
@@ -442,14 +454,14 @@ function moveAim(ev) {
 area.addEventListener('pointerdown', e => {
   e.preventDefault(); if (S.mode !== 'play') return; area.setPointerCapture?.(e.pointerId);
   if (e.pointerType === 'mouse') { if (e.button === 2) input.bomb = true; else if (!look.on) input.fire = true; moveAim(e); return; }
-  const sr = $('stick').getBoundingClientRect(), onStick = Math.hypot(e.clientX - sr.left - sr.width / 2, e.clientY - sr.top - sr.height / 2) < 84;
+  const sr = $('stick').getBoundingClientRect(), onStick = Math.hypot(e.clientX - sr.left - sr.width / 2, e.clientY - sr.top - sr.height / 2) < 70;
   if ((look.on ? onStick : e.clientX < W * .45 && !input.aimP.size || onStick) && !input.stick) { input.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; $('stick').classList.add('on'); $('stick').style.left = e.clientX + 'px'; $('stick').style.top = e.clientY + 'px'; }
   else { input.aimP.set(e.pointerId, [e.clientX, e.clientY, 1]); const t = performance.now(); if (t - (input.tapT || -1e3) < 320 && input.aimP.size < 2 && !look.on) S.center = true; input.tapT = t; }
 });
 area.addEventListener('pointermove', e => {
   const s = input.stick; if (s && e.pointerId === s.id) {
     let x = (e.clientX - s.x) / 52, y = (e.clientY - s.y) / 52; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    input.mx = x; input.my = -y; $('knob').style.transform = `translate(${x * 36}px,${y * 36}px)`;
+    input.mx = x; input.my = -y; $('knob').style.transform = `translate(${x * 28}px,${y * 28}px)`;
   } else moveAim(e);
 });
 const release = e => {
@@ -457,8 +469,11 @@ const release = e => {
   else { input.aimP.delete(e.pointerId); if (e.pointerType === 'mouse') input.fire = false; }
 };
 area.addEventListener('pointerup', release); area.addEventListener('pointercancel', release);
-aimDrag(null, $('fire'), () => { input.fire = true; $('fire').classList.add('down'); }, () => { input.fire = false; $('fire').classList.remove('down'); });
-aimDrag(null, $('burn'), () => { input.burn = true; $('burn').classList.add('down'); }, () => { input.burn = false; $('burn').classList.remove('down'); });
+// Deploy is for the left thumb and only fires, so a shaky hold never spoils the aim.
+const trigger = on => { input.fire = on; $('fire').classList.toggle('down', on); };
+$('fire').addEventListener('pointerdown', e => { e.preventDefault(); $('fire').setPointerCapture?.(e.pointerId); trigger(true); }); for (const k of ['pointerup', 'pointercancel']) $('fire').addEventListener(k, () => trigger(false));
+const setBurn = on => { input.burn = on; $('burn').classList.toggle('down', on); };
+aimDrag(null, $('burn'), () => setBurn(true), () => setBurn(false));
 aimDrag(null, $('bomb'), () => { input.bomb = true; $('bomb').classList.add('down'); }, () => { $('bomb').classList.remove('down'); });
 for (const [id, k] of [['closer', 'closer'], ['back', 'back']]) { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture?.(e.pointerId); input[k] = true; }); for (const ev of ['pointerup', 'pointercancel']) $(id).addEventListener(ev, () => { input[k] = false; }); }
 $('view').onclick = () => setLook(!look.on); $('zin').onclick = () => setZoom(look.zoom / 1.25); $('zout').onclick = () => setZoom(look.zoom * 1.25);
@@ -470,7 +485,7 @@ addEventListener('keydown', e => {
   input.keys[k] = true;
 });
 addEventListener('keyup', e => { input.keys[e.key.toLowerCase()] = false; });
-const letGo = () => { input.keys = {}; input.fire = input.burn = input.bomb = input.closer = input.back = false; for (const b of ['burn', 'bomb', 'fire']) $(b).classList.remove('down'); input.aimP.clear(); };
+const letGo = () => { input.keys = {}; input.fire = input.bomb = input.closer = input.back = false; setBurn(false); for (const b of ['bomb', 'fire']) $(b).classList.remove('down'); input.aimP.clear(); };
 addEventListener('blur', letGo);
 
 /* ---------- Aiming ---------- */
@@ -511,12 +526,16 @@ let shk = 0; const shake = a => { shk = Math.min(5, shk + a * calm); };
 /* ---------- Astronauts ---------- */
 const crew = new Crew(scene, M, {
   say: t => say(t), puff(p, d, v) { for (let i = 0; i < 4; i++) { const s = rnd(9, 22); smoke.emit(p.x, p.y, p.z, d.x * s + v.x + rnd(-1, 1), d.y * s + v.y + rnd(-1, 1), d.z * s + v.z + rnd(-1, 1), rnd(.2, .45), .25, 1.8, .95, .97, 1, .34); } },
-  out(a) { audio.gasp(); audio.thud(.6); for (let i = 0; i < 16; i++) { tmp.randomDirection().multiplyScalar(rnd(2, 14)); ice.emit(a.p.x, a.p.y, a.p.z, tmp.x + a.v.x, tmp.y + a.v.y, tmp.z + a.v.z, rnd(.8, 2.4), rnd(.2, .5), 0, 1.4, 1.6, 1.9, 1); } say('You hit an astronaut'); }
+  out(a) { audio.gasp(); audio.thud(.6); for (let i = 0; i < 16; i++) { tmp.randomDirection().multiplyScalar(rnd(2, 14)); ice.emit(a.p.x, a.p.y, a.p.z, tmp.x + a.v.x, tmp.y + a.v.y, tmp.z + a.v.z, rnd(.8, 2.4), rnd(.2, .5), 0, 1.4, 1.6, 1.9, 1); } say('You hit an astronaut'); },
+  over: () => S.broken > .9999, throwBack: s => throwBack(s), prying(s) { audio.tick(1); },
+  weld(p, v) { glow.emit(p.x, p.y, p.z, v.x, v.y, v.z, .05, rnd(.7, 1.5), 0, 5, 6, 9, .9); for (let i = 0; i < 2; i++) { tmp.randomDirection().multiplyScalar(rnd(2, 11)); glow.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.2, .7), rnd(.1, .26), 0, 4.5, 2.8, 1, 1); } },
+  fixed(p, n) { audio.clank(); say('Astronauts patched: ' + p.name); }
 });
 
 /* ---------- Neutron ---------- */
 const nt = new Neutron(scene, { ...M, ...MS }, buildNinePlume(noise), {
-  say: t => say(t), clank() { audio.clank(); }, shake: a => shake(a), hurt: d => hurt(d), creak() { audio.groan(.5, 1.2); },
+  say: t => say(t), clank() { audio.clank(); }, shake: a => shake(a), hurt: d => hurt(d), creak() { audio.groan(.5, 1.2); }, warn() { audio.alarm(); navigator.vibrate?.([30, 40, 30]); },
+  chomp() { audio.impact(1); audio.clank(); audio.groan(1, .8); shake(3); navigator.vibrate?.([70, 30, 70]); },
   puff(p, d, v) { for (let i = 0; i < 6; i++) { const s = rnd(10, 26); smoke.emit(p.x, p.y, p.z, d.x * s + v.x + rnd(-2, 2), d.y * s + v.y + rnd(-2, 2), d.z * s + v.z + rnd(-2, 2), rnd(.3, .7), .5, 5, .95, .97, 1, .3); } },
   pop(p, v) { audio.puff(); for (let i = 0; i < 8; i++) { tmp.randomDirection().multiplyScalar(rnd(1, 7)); ice.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.6, 1.6), rnd(.15, .4), 0, 1.4, 1.6, 1.9, 1); } },
   spark(p, v) { tmp.randomDirection().multiplyScalar(rnd(6, 24)); glow.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.2, .6), rnd(.3, .7), -.3, 3.4, 1.9, .7, 1, .5); },
@@ -525,6 +544,7 @@ jet(p, d, v, k = 1) { glow.emit(p.x, p.y, p.z, v.x, v.y, v.z, .1, .9 * k, .4, 2,
   lamp(p, v) { glow.emit(p.x, p.y, p.z, v.x, v.y, v.z, .16, 2.4, 0, 3.4, .5, .25, 1); },
   kill(p, v) { boomFx(p, 5, v); shards.burst(p, v, 16, 22, .6, ['#c9a24a', '#22345c', '#d8dade']); audio.impact(.9); shake(.35); navigator.vibrate?.(22); }
 });
+nt.crew = crew; crew.nt = nt;
 
 /* ---------- Re-entry ---------- */
 const entry = new Reentry({ THREE, scene, world, relight, sink: v => { S_sink = v; }, S, ship, shipMesh, skin, hull, muzzle, input, noise, glow, smoke, ice, shards, rings, flash, dust, audio, shake: a => shake(a), hurt, say, banner, finish, bang: (at, v, r) => bang(at, v, r / 95), shots: () => shots, pieces: () => buildObject('iss', DEF, MS), roll: ROLL, NF, touch });
@@ -574,7 +594,7 @@ function step(dt) {
   if (S.reload > 0) { if ((S.reload -= dt) <= 0) { S.mag = TUNE.magazine; audio.clank(); } }
   else if (input.fire && S.aligned > .94) { S.spin = Math.min(1, S.spin + dt / TUNE.spinUp); let n = 0; while (S.cool <= 0 && n++ < 3 && S.mag > 0) { shoot(); S.mag--; S.cool = Math.max(S.cool, -.05) + 1 / (TUNE.rateStart + (TUNE.rateMax - TUNE.rateStart) * S.spin); } if (S.mag <= 0) { S.reload = TUNE.reload; audio.clank(); } }
   if (!input.fire) S.spin = Math.max(0, S.spin - dt * 2);
-  shotsFree(dt); fragsStep(dt); thing.step(dt); nt.step(dt, ship, S); crew.step(dt, ship, focusV);
+  shotsFree(dt); fragsStep(dt); thing.step(dt); nt.right = vR; nt.step(dt, ship, S); crew.step(dt, ship, focusV);
 }
 
 /* ---------- Drawing ---------- */
@@ -661,11 +681,11 @@ function results() {
     $('endbest').textContent = !old ? 'First win' : better ? 'New best' : `Best: ${old.n} of 3 stars in ${clock(old.t)}`;
   } else { $('endscore').textContent = NF.format(S.wishes || 0) + ' wishes'; $('endbest').textContent = rec ? 'New best' : 'Best ' + NF.format(best); }
   const sp = win ? S.spentAt : [S.spentLinks, S.spentSpicy, S.landed]; const rows = e ? [['Shooting stars made', NF.format(S.deployed)], ['Debris wakes ridden', NF.format(S.wakes)], ['Heat tiles left', Math.ceil(Math.max(0, S.hull)) + '%']]
-    : [win ? [`Time (star: under ${clock(G.time)})`, clock(S.wonAt)] : ['Time', clock(S.time)], ['Starlinks spent', NF.format(sp[0])], [`Spicy Starlinks spent (each costs ${SPICY})`, NF.format(sp[1])], ...(win ? [[`Total cost (star: up to ${NF.format(G.shots)})`, NF.format(S.used)], ['Efficiency', Math.round(100 * G.shots / Math.max(1, S.used)) + '%']] : []), ['Starlinks that hit something', sp[0] ? Math.round(100 * Math.min(1, sp[2] / sp[0])) + '%' : '0%'], ...(nt.on ? [['Small satellites stopped', `${nt.down + nt.lost} of ${PESTS}`]] : []), ...(crew.total ? [['Astronauts who got away', `${crew.total - crew.down} of ${crew.total}`]] : [])];
+    : [win ? [`Time (star: under ${clock(G.time)})`, clock(S.wonAt)] : ['Time', clock(S.time)], ['Starlinks spent', NF.format(sp[0])], [`Spicy Starlinks spent (each costs ${SPICY})`, NF.format(sp[1])], ...(win ? [[`Total cost (star: up to ${NF.format(G.shots)})`, NF.format(S.used)], ['Efficiency', Math.round(100 * G.shots / Math.max(1, S.used)) + '%']] : []), ['Starlinks that hit something', sp[0] ? Math.round(100 * Math.min(1, sp[2] / sp[0])) + '%' : '0%'], ...(nt.on ? [['Small satellites stopped', `${nt.down + nt.lost} of ${PESTS}`]] : []), ...(crew.total ? [['Astronauts who got away', `${crew.total - crew.down} of ${crew.total}`], ['Repairs they made', NF.format(crew.fixes)]] : [])];
   $('stats').replaceChildren(...rows.flatMap(([a, b]) => { const x = document.createElement('dt'), y = document.createElement('dd'); x.textContent = a; y.textContent = b; return [x, y]; }));
   $('again').textContent = 'Fly again'; show('end');
 }
-$('skip').onclick = coachEnd; $('howto').onclick = () => { resume(); if (game === 'entry') { entry.teach(); return; } S.turned = S.moved = S.ranged = S.boosted = S.deployed = S.bombs = S.views = 0; coachStart(true); };
+$('skip').onclick = coachEnd; $('next').onclick = coachNext; $('howto').onclick = () => { resume(); if (game === 'entry') { entry.teach(); return; } setLook(false); S.turned = S.moved = S.ranged = S.boosted = S.deployed = S.bombs = S.views = 0; coachStart(true); };
 $('launch').onclick = launchFree; $('entry').onclick = launchEntry; $('pause').onclick = pause; $('resume').onclick = resume; $('restart').onclick = () => { audio.resume(); relaunch(); };
 $('again').onclick = relaunch; $('more').onclick = () => { resume(); S.over = 0; say('No goal now. Break whatever is left.'); };
 $('home').onclick = $('quit').onclick = () => { audio.resume(); audio.vent(0); audio.engine(0); reset(); setGame(''); S.mode = 'menu'; shipMesh.visible = true; menuSky(); $('best').textContent = best ? 'Best ' + NF.format(best) + ' wishes' : ''; show('menu'); };
