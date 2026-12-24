@@ -142,16 +142,37 @@ export function buildShip(M) {
   const mid = L / 2 - (s0 + s1) / 2, half = (s1 - s0) / 2, deck = y => new THREE.RingGeometry(1.4, RAD, 40, 1, Math.PI / 2 - 1, 2).translate(0, 0, y), liner = std({ color: 0x6d727a, metalness: .7, roughness: .5, side: THREE.DoubleSide });
   add(mergeAll([deck(mid - half), deck(mid + half)]), liner); add(new THREE.CylinderGeometry(2.4, 2.4, half * 2, 30, 1, true, -1.15, 2.3).rotateX(-Math.PI / 2).translate(0, 0, mid), M.black);
   const arc = z => new THREE.TorusGeometry(RAD - .12, .035, 6, 40, 2 * H * Math.PI / 180).rotateZ(Math.PI / 2 - H * Math.PI / 180).translate(0, 0, z); add(mergeAll([arc(mid - half + .06), arc(mid + half - .06)]), M.lamp);
-  add(mergeAll([-.16, .16].map(o => G.box(6.4, 1.3, .2, 0, 2.4, mid + o))), M.sat);
+  add(mergeAll([-.16, .16].map(o => G.box(6.4, 1.3, .2, 0, 2.4, mid + o))), M.sat); add(mergeAll([-.16, .16].map(o => G.box(6, 1.26, .07, 0, 2.4, mid + o + .14))), M.satPanel);
   return { ship, skin, hull, body, tiles, muzzle: new THREE.Vector3(0, 4.3, mid), tail: new THREE.Vector3(0, 0, 26) };
 }
 
+// The solar array is six leaves hinged like a paper fan. In the rack they lie flat on top of each other on the Starlink's back. Then the stack swings out
+// and draws open. Each leaf only carries its number: the graphics chip works out the folding, so a sky full of them costs no more than stiff ones.
+const LEAVES = 6, LEAF = 1.22;
 export function starlinkGeometry() {
+  const leaves = Array.from({ length: LEAVES }, (_, i) => {
+    const g = G.box(3.2, .04, LEAF, 0, 0, LEAF / 2), n = g.attributes.position.count, p = g.attributes.position, u = g.attributes.uv; g.setAttribute('leaf', new THREE.BufferAttribute(new Float32Array(n).fill(i), 1));
+    for (let j = 0; j < n; j++) u.setXY(j, p.getX(j) / 3.2 + .5, (i + p.getZ(j) / LEAF) / LEAVES); return g;
+  });
   return {
     body: G.box(3.4, .3, 1.9),
-    panel: G.box(3.2, .07, 6.4, 0, .1, 4.1),
+    panel: mergeAll(leaves),
     streak: new THREE.CylinderGeometry(.16, .01, 9, 5, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 5)
   };
+}
+
+const FOLD = `
+attribute float leaf; attribute float open;
+void unfold(out vec2 at, out vec2 way) {
+  float base = 1.5708 * (1. - smoothstep(0., .4, open)), h = mix(1.5708, .07, smoothstep(.22, 1., open));
+  vec2 a = vec2(cos(base + h), sin(base + h)), b = vec2(cos(base - h), sin(base - h));
+  at = vec2(.95, .18) + ${LEAF} * (ceil(leaf / 2.) * a + floor(leaf / 2.) * b) + leaf * .045 * sin(h) * vec2(cos(base), sin(base)); way = mod(leaf, 2.) < .5 ? a : b;
+}`;
+export function folding(m) {
+  m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + FOLD)
+    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec2 nAt, nWay; unfold(nAt, nWay); objectNormal = vec3(normal.x, normal.y * nWay.x + normal.z * nWay.y, normal.z * nWay.x - normal.y * nWay.y);')
+    .replace('#include <begin_vertex>', 'vec2 fAt, fWay; unfold(fAt, fWay); vec3 transformed = vec3(position.x, fAt.y + position.z * fWay.y + position.y * fWay.x, fAt.x + position.z * fWay.x - position.y * fWay.y);'); };
+  return m;
 }
 
 /* ---------- Targets ---------- */

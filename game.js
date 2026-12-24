@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildWorld, noiseTexture, glowTexture } from './world.js';
-import { makeMaterials, buildShip, ROLL, buildTargets, starlinkGeometry, stationMaterials, buildObject, shipSpots, shipTail, bayPosts } from './models.js';
+import { makeMaterials, buildShip, ROLL, buildTargets, starlinkGeometry, folding, stationMaterials, buildObject, shipSpots, shipTail, bayPosts } from './models.js';
 import { Structure } from './station.js';
 import { Neutron, PESTS } from './neutron.js';
 import { Visitors } from './visit.js';
@@ -23,7 +23,7 @@ const TUNE = {
   turnStiff: 70, turnDamp: 14.5, turnMax: 60, hurtShield: .7,
   accel: 30, drag: 1.15, far: 300, start: { iss: 118, hubble: 44, webb: 52, shuttle: 58, starship: 62, neutron: 84 }, close: { iss: [28, 64], hubble: [13, 26], webb: [16, 32], shuttle: [22, 46], starship: [24, 50], neutron: [26, 52] }, shotSpeed: 125, shotMass: .62, shotDamage: 22, slow: .16,
   boost: 95, boostCost: 22, fuelBack: 16,
-  bombSpeed: 78, bombWait: 7, bombFuse: 1.3, raceFuse: 4, throwSpeed: 34,
+  bombSpeed: 78, unfoldAt: 24, unfold: .6, bombWait: 7, bombFuse: 1.3, raceFuse: 4, throwSpeed: 34,
   // Half a tonne of explosive: momentum in tonne metres per second, shared between the gas and the shattered satellite.
   bombGas: 2000, bombMetal: 1500, bombPieces: 150, tankGas: 1500, tankMetal: 260, tankPieces: 40
 };
@@ -511,7 +511,8 @@ const aim = { part: null, point: V(0, 0, -260), dir: V(0, 0, -1) }, ray = new TH
 /* ---------- Weapons ---------- */
 const SL = starlinkGeometry(), NS = 150;
 const inst = (g, m) => { const o = new THREE.InstancedMesh(g, m, NS); o.frustumCulled = false; o.count = 0; o.castShadow = o.receiveShadow = !m.isMeshBasicMaterial; scene.add(o); return o; };
-const slBody = inst(SL.body, M.sat), slPanel = inst(SL.panel, M.satPanel);
+const slBody = inst(SL.body, M.sat), slPanel = inst(SL.panel, folding(M.satPanel.clone())), slOpen = new THREE.InstancedBufferAttribute(new Float32Array(NS), 1).setUsage(THREE.DynamicDrawUsage);
+SL.panel.setAttribute('open', slOpen); slPanel.customDepthMaterial = folding(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }));
 const slStreak = inst(SL.streak, new THREE.MeshBasicMaterial({ color: new THREE.Color(.9, 1.2, 1.7), transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false }));
 // The one difference on an explosive Starlink: a little red lamp through the middle, so it shows on both faces.
 const bombLamp = new THREE.Group(); bombLamp.add(new THREE.Mesh(new THREE.CapsuleGeometry(.3, 1.15, 6, 14), new THREE.MeshBasicMaterial()), new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, .95, 16), M.dark)); bombLamp.visible = false; scene.add(bombLamp);
@@ -672,11 +673,13 @@ function visuals(dt, raw) {
   if (dust.visible) { for (let i = 0; i < DN; i++) { const p = dustP[i]; p.z += (330 + (i % 5) * 60) * dt; if (p.z > 100) { p.set(rnd(-170, 170), rnd(-110, 130), -600); } dust.setMatrixAt(i, m4.makeTranslation(p.x, p.y, p.z)); } dust.instanceMatrix.needsUpdate = true; }
   slBody.count = slPanel.count = slStreak.count = shots.length;
   shots.forEach((s, i) => {
-    if (S.mode === 'play') { s.q.multiply(q1.setFromAxisAngle(bz.set(s.wob, 1, 0).normalize(), s.rs * dt)); } const z = s.mini ? .9 : 1.9, k = s.squash || 1, open = z * clamp((s.age - .12) * 2.6, .02, 1);
-    slBody.setMatrixAt(i, m4.compose(s.p, s.q, s1.set(z * (.4 + .6 * k), z * (1.6 - .6 * k), z * k))); slPanel.setMatrixAt(i, m4.compose(s.p, s.q, s1.set(z * k, z, (s.spent || s.stuckIn ? z : open) * k * (k < 1 ? .6 : 1))));
+    // It floats clear of the ship folded up, then opens its solar array. Whatever it hits first leaves the array as far open as it was. Spread out it turns more slowly, like a skater with arms out.
+    if (!s.spent && !s.stuckIn && !s.stuck && s.age * (s.bomb ? TUNE.bombSpeed : TUNE.shotSpeed) > TUNE.unfoldAt) s.open = Math.min(1, (s.open || 0) + dt / TUNE.unfold); slOpen.array[i] = s.open || 0;
+    if (S.mode === 'play') { s.q.multiply(q1.setFromAxisAngle(bz.set(s.wob, 1, 0).normalize(), s.rs * dt / (1 + 1.5 * (s.open || 0)))); } const z = s.mini ? .9 : 1.9, k = s.squash || 1;
+    slBody.setMatrixAt(i, m4.compose(s.p, s.q, s1.set(z * (.4 + .6 * k), z * (1.6 - .6 * k), z * k))); slPanel.setMatrixAt(i, m4.compose(s.p, s.q, s1.set(z * k, z, z * k * (k < 1 ? .6 : 1))));
     m4.lookAt(tmp.copy(s.v), tmp2.set(0, 0, 0), tmp3.set(0, 1, 0)); q1.setFromRotationMatrix(m4); slStreak.setMatrixAt(i, m4.compose(s.p, q1, s1.set(1, 1, s.stuckIn || s.spent ? .001 : clamp((s.age - .05) * 5, .01, 1.4))));
   });
-  for (const m of [slBody, slPanel, slStreak]) m.instanceMatrix.needsUpdate = true;
+  for (const m of [slBody, slPanel, slStreak]) m.instanceMatrix.needsUpdate = true; slOpen.needsUpdate = true;
   bombLamp.visible = !!S.live; if (S.live) { bombLamp.position.copy(S.live.p); bombLamp.quaternion.copy(S.live.q); bombLamp.children[0].material.color.setRGB(...(S.live.lit > 0 ? [9, .5, .35] : [.16, .01, .01])); }
 
   const portrait = camera.aspect < 1, menu = S.mode === 'menu';
