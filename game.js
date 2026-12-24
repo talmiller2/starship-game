@@ -19,7 +19,7 @@ import { audio } from './audio.js';
 
 /* ---------- Tuning: change these to change the feel ---------- */
 const TUNE = {
-  magazine: 60, reload: 1.3, rateStart: 6, rateMax: 9.5, spinUp: .7, recoil: 2.6, twist: .035,
+  magazine: 60, reload: 1.3, rateStart: 6, rateMax: 9.5, spinUp: .7, recoil: 4.5, twist: .05,
   turnStiff: 70, turnDamp: 14.5, turnMax: 60, hurtShield: .7,
   accel: 30, drag: 1.15, far: 300, start: { iss: 118, hubble: 44, webb: 52, shuttle: 58, starship: 62, neutron: 84 }, close: { iss: [28, 64], hubble: [13, 26], webb: [16, 32], shuttle: [22, 46], starship: [24, 50], neutron: [26, 52] }, shotSpeed: 125, shotMass: .62, shotDamage: 22, slow: .16,
   boost: 95, boostCost: 22, fuelBack: 16,
