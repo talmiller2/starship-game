@@ -66,14 +66,14 @@ export class Crew {
     this.total = this.list.length;
     this.step(.001, { pos: V(9e3) }, V()); for (const a of this.list) a.fresh = false;
   }
-  // Someone steps out of a door in a SpaceX suit and moves along the hull on a line to their place.
-  send(kind, part, { at, n, hook, door }) {
-    const a = { ...this.make(false, true), jet: false, hose: true, head: -1, p: this.thing.on(part, door), v: V().copy(part.body.v), q: part.body.q.clone(), t: rnd(0, 9), state: 'work', rest: rnd(5, 8), fresh: true, obj: kind, base: { part, n, at, hook }, tie: { part, hook, n } }; this.scene.add(a.g); this.list.push(a); this.total = Math.max(this.total, this.list.length); return a;
+  // Someone steps out of a door, in a SpaceX suit unless told otherwise, and moves along the hull on a line to their place.
+  send(kind, part, { at, n, hook, door, nasa, top }) {
+    const a = { ...this.make(false, !nasa), jet: false, hose: !nasa, head: -1, top, clear: !!nasa, p: this.thing.on(part, door), v: V().copy(part.body.v), q: part.body.q.clone(), t: rnd(0, 9), state: 'work', rest: rnd(5, 8), fresh: true, obj: kind, base: { part, n, at, hook }, tie: { part, hook, n } }; this.scene.add(a.g); this.list.push(a); this.total = Math.max(this.total, this.list.length); return a;
   }
   // Something dangerous happened near here. Anyone close lets go and jets clear.
   scare(at, r) { this.alarms.push({ at: at.clone(), t: 0 }); if (this.alarms.length > 24) this.alarms.shift(); for (const a of this.list) if (a.state !== 'out' && a.state !== 'flee' && a.p.distanceTo(at) < (a.state === 'defuse' ? 6 : a.state === 'work' ? r : r * .7)) this.bail(a, at); }
   bail(a, from) {
-    this.release(a); a.state = 'flee'; a.t = 0; a.hide = rnd(3, 5.5); a.part = a.tie = null; const main = this.thing.main(a.obj), out = a.p.clone().sub(from).normalize().addScaledVector(a.p.clone().sub(main.pos).normalize(), 1.3).add(V(0, .2, 0)).normalize(); a.dir = out; a.v.copy(main.v).addScaledVector(out, 9);
+    a.clear = false;     this.release(a); a.state = 'flee'; a.t = 0; a.hide = rnd(3, 5.5); a.part = a.tie = null; const main = this.thing.main(a.obj), out = a.p.clone().sub(from).normalize().addScaledVector(a.p.clone().sub(main.pos).normalize(), 1.3).add(V(0, .2, 0)).normalize(); a.dir = out; a.v.copy(main.v).addScaledVector(out, 9);
     if (this.told < 1 && !this.list.some(o => o.state === 'defuse')) { this.told = 1; this.hooks.say('The astronauts are taking cover, but they will be back'); }
   }
   release(a) { if (a.w) { a.w.by = null; a.w = null; } if (a.patch && a.patch.k < 1) this.patches.splice(this.patches.indexOf(a.patch), 1); if (a.pest) { a.pest.by = null; a.pest = null; } a.patch = a.s = null; }
@@ -113,7 +113,7 @@ export class Crew {
   // Jet toward a point moving at `tv`, easing off on arrival and sliding around anything solid in the way.
   fly(a, to, tv, top, acc, dt) {
     const d = to.clone().sub(a.p), l = d.length() || 1, u = d.multiplyScalar(1 / l), want = u.clone().multiplyScalar(Math.min(top, Math.sqrt(acc * l), l * 3));
-    if (l > 3) { const h = this.thing.ray(a.p, a.p.clone().addScaledVector(u, Math.min(l - 1.6, 11)), .8); if (h) { const out = h.body.pos.clone().sub(h.at).negate().normalize().add(h.n); want.addScaledVector(h.n, -want.dot(h.n)).addScaledVector(out.normalize(), top * .8).clampLength(0, top); } }
+    if (l > 3 && !a.clear) { const h = this.thing.ray(a.p, a.p.clone().addScaledVector(u, Math.min(l - 1.6, 11)), .8); if (h) { const out = h.body.pos.clone().sub(h.at).negate().normalize().add(h.n); want.addScaledVector(h.n, -want.dot(h.n)).addScaledVector(out.normalize(), top * .8).clampLength(0, top); } }
     const dv = want.add(tv).sub(a.v), k = dv.length(); a.v.add(dv.clampLength(0, acc * dt)); a.p.addScaledVector(a.v, dt); if (k > 1 && !a.tie && Math.random() < dt * 14) this.puff(a); return l;
   }
   step(dt, ship, focusV) {
@@ -125,12 +125,12 @@ export class Crew {
         if (!a.part.alive || (a.part.body !== a.home && a.part.body !== main)) { this.bail(a, th.mid(a.part)); continue; }
         const b = a.part.body; if (b.w.length() > .35) { this.bail(a, b.pos); continue; }
         const l = a.at.clone(); l.x += Math.sin(a.t * .5) * .25; l.y += Math.sin(a.t * .37 + 1) * .22; l.addScaledVector(a.n, Math.sin(a.t * .6) * .15); th.on(a.part, l, a.p); th.velAt(b, a.p, a.v);
-        f.copy(a.n).negate(); up.set(0, a.head || 1, 0); if (Math.abs(f.y) > .8) up.set(0, 0, 1); f.applyQuaternion(b.q); up.applyQuaternion(b.q); reachOut = 1;
+        f.copy(a.n).negate(); if (a.top) up.copy(a.top); else up.set(0, a.head || 1, 0); if (Math.abs(f.y) > .8) up.set(0, 0, 1); f.applyQuaternion(b.q); up.applyQuaternion(b.q); reachOut = 1;
         const d = a.p.distanceTo(ship.pos); if (d < 42) wave = 1;
         a.tie = { part: a.part, hook: a.hook, n: a.n }; this.line(a);
       } else if (a.state === 'work' && a.base && a.base.part.alive && a.base.part.body === main && main.w.length() < .3) {  // back along the line to their own job
         const o = a.base, n = th.face(o.part, o.n, o.at), at = th.on(o.part, o.at), tv = th.velAt(main, at).clone(); if (a.tie && (!a.tie.part.alive || a.tie.part.body !== main || th.on(a.tie.part, a.tie.hook).distanceTo(a.p) > 26)) a.tie = null; if (!a.tie && a.p.distanceTo(at) < 16) a.tie = { part: o.part, hook: o.hook, n: o.n };
-        this.fly(a, this.front(a, at, n, at, 12), tv, 8, 7, dt); if (a.tie) this.line(a); f.copy(at).sub(a.p); if (f.length() > 2) f.normalize(); else f.copy(n).negate(); up.set(0, 1, 0); if (Math.abs(f.y) > .8) up.set(0, 0, 1); if (a.p.distanceTo(at) < .8) { Object.assign(a, o); a.home = main; }
+        this.fly(a, a.clear ? at : this.front(a, at, n, at, 12), tv, a.clear ? 2.2 : 8, a.clear ? 2.5 : 7, dt); if (a.tie) this.line(a); f.copy(at).sub(a.p); if (f.length() > 2) f.normalize(); else f.copy(n).negate(); up.set(0, 1, 0); if (Math.abs(f.y) > .8) up.set(0, 0, 1); if (a.p.distanceTo(at) < .8) { a.clear = false; Object.assign(a, o); a.home = main; }
       } else if (a.state === 'work') {  // jetpack patrol
         const R = 21 + a.lane * 10, w = .085 - a.lane * .025, s = a.orbit + a.t * w, tgt = V(Math.cos(s) * R * 1.35, 4 + Math.sin(s * 1.7 + a.lane * 2) * 11 + a.lane * 6, 25 + Math.sin(s) * 13).add(main.pos), want = tgt.sub(a.p); if (a.fresh) { a.p.add(want); a.v.copy(main.v); } else this.fly(a, tgt.copy(want).add(a.p), main.v, 7, 6, dt);
         f.copy(main.pos).sub(a.p).normalize().multiplyScalar(.7).add(r.copy(a.v).sub(main.v).multiplyScalar(.14)).normalize(); up.set(.12 * Math.sin(a.t * .4), 1, 0); if (Math.random() < dt * 3.5) this.puff(a); if (a.p.distanceTo(ship.pos) < 48) wave = 1;

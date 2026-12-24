@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildWorld, noiseTexture, glowTexture } from './world.js';
-import { makeMaterials, buildShip, ROLL, buildTargets, starlinkGeometry, stationMaterials, buildObject, shipSpots, shipTail } from './models.js';
+import { makeMaterials, buildShip, ROLL, buildTargets, starlinkGeometry, stationMaterials, buildObject, shipSpots, shipTail, bayPosts } from './models.js';
 import { Structure } from './station.js';
 import { Neutron, PESTS } from './neutron.js';
 import { Visitors } from './visit.js';
@@ -569,7 +569,7 @@ nt.crew = crew; crew.nt = nt;
 
 /* ---------- Visitors ---------- */
 const guests = new Visitors(scene, buildPlume(noise), {
-  say: t => say(t), clank() { audio.clank(); }, creak() { audio.groan(.5, 1.2); }, tail: shipTail, spots: shipSpots,
+  say: t => say(t), clank() { audio.clank(); }, creak() { audio.groan(.5, 1.2); }, tail: shipTail, spots: shipSpots, posts: bayPosts,
   puff(p, d, v) { for (let i = 0; i < 5; i++) { const s = rnd(10, 30); smoke.emit(p.x, p.y, p.z, d.x * s + v.x + rnd(-2, 2), d.y * s + v.y + rnd(-2, 2), d.z * s + v.z + rnd(-2, 2), rnd(.25, .6), .5, 4.5, .93, .96, 1, .3); } },
   dock(p, v) { audio.thud(.7); for (let i = 0; i < 14; i++) { tmp.randomDirection().multiplyScalar(rnd(1, 7)); smoke.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.5, 1.2), .3, 2.4, .95, .97, 1, .25); } },
   snap(p, v) { effects.snap({ max: 500 }, p, v); }

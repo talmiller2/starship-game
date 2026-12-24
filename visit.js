@@ -99,6 +99,7 @@ export class Visitors {
       else {
         if (ok && a > 5.5) s.lift = Math.min(1, (a - 5.5) / 13); this.carry(s, dt); const o = this.held(s.lift || 0), g = s.grab.clone().sub(s.c0).applyQuaternion(o.q).add(s.c0).add(o.d), n = s.grabN.clone().applyQuaternion(o.q).negate();
         if (ok && a > .3) { const k = ease((a - .3) / 4.4), idle = s.arm[2].p.hinge.clone().add(V(0, -HAND, 0)), mid = Math.sin(k * Math.PI) * 2.6; this.bendArm(s, idle.lerp(g, k).add(V(0, 0, -mid)), V(0, -1, 0).lerp(n, k).normalize()); }
+        if (a > 12.5 + 3 * (s.crew || 0)) this.helpers(s);
         if (a > 4.7 && !s.told) { s.told = 1; this.fx.clank(); this.fx.say('The arm has hold of Hubble'); }
         if (a > 17) { const k = clamp((a - 17) / 7, .02, 1); this.roll(s, ease(k) * .98 + .02); if (s.lidJ.hp > 0 && s.lid.alive) { drive(s.lidJ, s.lid, V(-1.9 * ease((a - 18) / 5), 0, 0)); s.bus.moved = true; } }
         if (a > 26) { s.gone = 0; s.clean = true; s.hand0 = g; s.handN = n; this.fx.clank(); this.fx.say('The shuttle has let Hubble go'); const up = V(0, .25, -1).normalize().applyQuaternion(b.q); s.bus.v.copy(b.v).addScaledVector(up, .55); s.bus.w.copy(b.w).add(V(.01, .02, 0)); th.setL(s.bus); }
@@ -107,6 +108,11 @@ export class Visitors {
       s.gone += dt; if (s.gone < .1) { this.roll(s, 1); }
       if (s.clean && s.gone < 9 && ok) { const k = ease((s.gone - .6) / 8), idle = s.arm[2].p.hinge.clone().add(V(0, -HAND, 0)), at = s.hand0.clone().addScaledVector(s.handN, -Math.min(2.5, s.gone * 1.6) * (1 - k)); this.bendArm(s, at.lerp(idle, k).add(V(-1 * Math.sin(k * 3.14), 0, -1.5 * Math.sin(k * 3.14))), s.handN.clone().lerp(V(0, -1, 0), k).normalize()); }
     }
+  }
+
+  // Two people go out through the airlock to watch over the lift.
+  helpers(s) {
+    const o = this.fx.posts()[s.crew = (s.crew || 0)]; if (!o) return; s.crew++; for (const v of [o.at, o.hook, o.door]) v.add(s.bay.shift); this.crew.send('shuttle', s.bay, o); if (s.crew === 1) this.fx.say('Two astronauts are coming out of the shuttle');
   }
 
   /* ---------- People outside ---------- */

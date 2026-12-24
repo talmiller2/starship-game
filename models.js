@@ -316,6 +316,8 @@ function crewWindow(M) {
 const HATCH = 38.1;
 // Where the spacewalkers go: [angle from the steel side, height]. Their lines run back to the door.
 export const shipSpots = () => [[-4, 44.6], [-46, 39.2], [34, 36.2]].map(([t, y]) => { const p = shipPoint(t, y, 1.15), n = shipPoint(t, y, 2.15).sub(p); return { at: p, n: n.normalize(), hook: shipPoint(0, HATCH, .1), door: shipPoint(0, HATCH, .8) }; });
+// The shuttle's two come out of the airlock at the front of the bay and float along its right-hand side, clear of the arm and of Hubble.
+export const bayPosts = () => [[.5, 6.2, 3.8], [-5, 6.7, 4.2]].map(([s, x, h]) => { const { y0, z0 } = BAY(-6.4), W = (x, s, h) => new THREE.Vector3(x, y0 + s, z0 - h); return { at: W(x, s, h), n: new THREE.Vector3(1, 0, 0), top: new THREE.Vector3(0, 0, -1), hook: W(2.55, s + 3.5, 1.1), door: W(.7, 7.2, 1.5), nasa: true }; });
 export const shipTail = () => shipPoint(0, 0).setX(0).setZ(SHIP.z);
 function starshipParts(M) {
   const P = [], add = (name, kind, mass, mats, o = {}) => P.push({ name, kind, mass, mats, ...o }), Y = -6.4, z = SHIP.z, at = place, cyl = { ax: 'y', r: 4.5 }, all = [...fittings().filter(f => !(f[0] === 'dark' && f[2] === 41)), ...engines()], done = new Set(), skin = new Tiles(M.shipSkin, M.shipCovered).skin, fit = { ...M.shipMats, steel: M.dullSteel ??= Object.assign(M.shipSteel.clone(), { roughness: .68 }) }; skin.roughness = 1.8;  // a duller, more brushed steel, so that the sun's glint doesn't drown the window
