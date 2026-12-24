@@ -168,7 +168,7 @@ const mainPiece = () => thing.main(S.cur.k);
 const arriving = () => S.cur.k === 'neutron' ? nt.inbound && nt.park : guests.inbound(S.cur.k), heart = () => arriving() || mainPiece().pos;
 function lookAt(t) {
   S.cur = t; S.swap = 0; thing.cloud(mainPiece().pos, focus, focusV, t.k); viewBasis(1);
-  S.yaw = Math.atan2(vF.x, -vF.z) - Math.atan2(basisF.x, -basisF.z); S.pitch = Math.asin(clamp(vF.y, -1, 1)) - Math.asin(clamp(basisF.y, -1, 1)); hold.copy(ship.pos).sub(focus); S.range = clamp(hold.length(), 1, TUNE.far);
+  S.psi = null; S.yaw = Math.atan2(vF.x, -vF.z) - Math.atan2(basisF.x, -basisF.z); S.pitch = Math.asin(clamp(vF.y, -1, 1)) - Math.asin(clamp(basisF.y, -1, 1)); hold.copy(ship.pos).sub(focus); S.range = clamp(hold.length(), 1, TUNE.far);
 }
 function pickTarget(dt, o, u) {
   if (S.targets.length < 2 || S.center) return; let best = S.cur, ba = 1e9, mine = 1e9;
@@ -188,7 +188,7 @@ function startFree() {
     for (const p of l) { p.obj = p.cargo && lift ? 'hubble' : k; p.shift = at; for (const v of [p.c, p.hinge, p.grab]) v?.add(at); } parts.push(...l);
   });
   S.targets = kinds.map(k => ({ k, total: parts.reduce((t, p) => t + (p.obj === k && !(p.cargo && k === 'shuttle') ? p.mass : 0), 0), broken: 0 })); if (lift) S.targets.sort((a, b) => (b.k === 'shuttle') - (a.k === 'shuttle')); S.cur = S.targets[0]; S.swap = 0;
-  thing = new Structure(scene, parts, effects); S.lost = 0; sayT = 0; S.broken = 0; S.done = false; S.winT = 0; S.yaw = S.pitch = S.turned = S.moved = S.ranged = 0; S.center = true; S.slowmo = false; coachStart(); banner('Destroy it', 'Smash ' + names() + ' to pieces. 100% wins.'); $('slowmo').setAttribute('aria-pressed', false);
+  thing = new Structure(scene, parts, effects); S.lost = 0; sayT = 0; S.broken = 0; S.done = false; S.winT = 0; S.psi = null; S.yaw = S.pitch = S.turned = S.moved = S.ranged = 0; S.center = true; S.slowmo = false; coachStart(); banner('Destroy it', 'Smash ' + names() + ' to pieces. 100% wins.'); $('slowmo').setAttribute('aria-pressed', false);
   if (kinds.includes('neutron')) nt.start(thing, V(...PARK[S.targets[0].k]), V(...PLACE.neutron), () => S.targets.filter(t => t.k !== 'neutron' && t.broken < 1).map(t => t.k));
   thing.parts.forEach(p => shadows(p.node)); const d = TUNE.start[S.cur.k]; focus.copy(heart()); focusV.set(0, 0, 0); ship.pos.copy(focus).add(V(d * .34, d * -.12, d * .93)); for (const b of thing.bodies) { const f = FLOAT[b.obj]; b.v.set(...f.v); b.w.set(...f.w); thing.setL(b); }
   guests.start(thing, kinds, crew);
@@ -198,9 +198,13 @@ const near = (d, a, b) => { const t = clamp((d - a) / (b - a), 0, 1); return t *
 function viewBasis(k) {
   tmp.copy(focus).sub(ship.pos).normalize(); basisF.lerp(tmp, k).normalize(); basisR.crossVectors(basisF, tmp2.set(0, 1, 0)).normalize(); basisU.crossVectors(basisR, basisF);
 }
+// You can look almost straight up and down.
+const TILT = 1.55;
 // Where the ship is told to point: the direction to the object, plus however far you have turned away from it.
 function heading() {
-  const yaw = Math.atan2(basisF.x, -basisF.z) + S.yaw, base = Math.asin(clamp(basisF.y, -1, 1)); S.pitch = clamp(S.pitch, -1.1 - base, 1.1 - base); const p = base + S.pitch;
+  // The compass direction of something straight below you swings wildly as you drift across it, so the steeper it is, the less the view follows that.
+  const psi = Math.atan2(basisF.x, -basisF.z), turn = psi - (S.psi ?? psi); S.psi = psi; S.yaw -= Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - near(Math.hypot(basisF.x, basisF.z), .2, .6));
+  const yaw = psi + S.yaw, base = Math.asin(clamp(basisF.y, -1, 1)); S.pitch = clamp(S.pitch, -TILT - base, TILT - base); const p = base + S.pitch;
   vF.set(Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p)); vR.set(Math.cos(yaw), 0, Math.sin(yaw)); vU.crossVectors(vR, vF);
 }
 function turnBy(px, py) { const k = .0036 * 412 / Math.min(W, H, 620) * (aim.part ? .62 : 1); S.yaw += px * k; S.pitch -= py * k; S.center = false; S.turned += Math.hypot(px, py) * k; }
@@ -243,12 +247,14 @@ function aimFree(dt) {
   ray.setFromCamera(tmp2.set(input.sx, input.sy, 0), camera); const o = ray.ray.origin, far = V().copy(o).addScaledVector(ray.ray.direction, 900), h = thing.ray(o, far);
   aim.part = h?.part || null; const pest = aim.pest = nt.sight(o, ray.ray.direction, h ? h.at.distanceTo(o) + 4 : 400); if (pest) aim.part = null; pickTarget(dt, o, ray.ray.direction);
   if (S.center) {  // swing round to face the object
-    const u = ray.ray.direction, w = tmp.copy(focus).sub(o).normalize(), a = Math.atan2(w.x, -w.z) - Math.atan2(u.x, -u.z), dy = Math.atan2(Math.sin(a), Math.cos(a)), dp = Math.asin(w.y) - Math.asin(u.y);
+    // Measured against the way the ship faces, so that it also works when the object is straight below or above.
+    const u = ray.ray.direction, w = tmp.copy(focus).sub(o).normalize(), ahead = tmp3.set(vR.z, 0, -vR.x), wr = w.dot(vR), wf = w.dot(ahead), flat = Math.hypot(wr, wf);
+    const a = Math.atan2(wr, wf) - Math.asin(clamp(u.dot(vR) / Math.max(.35, Math.abs(Math.cos(Math.asin(vF.y)))), -1, 1)), dy = Math.atan2(Math.sin(a), Math.cos(a)) * near(Math.sqrt(1 - vF.y * vF.y), .1, .5), dp = Math.atan2(w.y, flat) - Math.atan2(u.y, u.dot(ahead));
     S.yaw += dy * damp(3.2, dt); S.pitch += dp * damp(3.2, dt); if (Math.hypot(dy, dp) < .006) S.center = false;
   }
   if (pest) { aim.point.copy(pest.p); const t = pest.p.distanceTo(mz) / TUNE.shotSpeed; aim.point.addScaledVector(tmp.copy(pest.v).sub(ship.vel), t); }  // lead it
   else if (h) { aim.point.copy(h.at); const t = h.at.distanceTo(mz) / TUNE.shotSpeed; thing.velAt(h.body, h.at, tmp); aim.point.addScaledVector(tmp.sub(ship.vel), t); }
-  else aim.point.copy(o).addScaledVector(ray.ray.direction, o.distanceTo(focus));
+  else { const t = o.distanceTo(focus); aim.point.copy(o).addScaledVector(ray.ray.direction, t).addScaledVector(tmp.copy(focusV).sub(ship.vel).clampLength(0, 40), t / TUNE.shotSpeed); }
   aim.dir.copy(aim.point).sub(mz).normalize();
 }
 const hotHole = new THREE.Color(), q2 = new THREE.Quaternion();
@@ -614,7 +620,7 @@ function startFlee() {
 const tailTo = V();
 function orient(boosting, dt) {
   by.copy(aim.dir); if (boosting && S.flee) { bz.copy(boostDir).negate(); by.addScaledVector(bz, -by.dot(bz)); if (by.lengthSq() < .04) by.set(0, 1, 0).applyQuaternion(ship.quat).addScaledVector(bz, -tmp3.set(0, 1, 0).applyQuaternion(ship.quat).dot(bz)); by.normalize(); }
-  else if (boosting) bz.copy(boostDir).negate(); else bz.set(0, -1, 0);   // slot to the target; nose up, or along the flight path when boosting
+  else if (boosting) bz.copy(boostDir).negate(); else bz.copy(vU).negate();   // slot to the target; nose up on the screen, or along the flight path when boosting
   bz.addScaledVector(by, -bz.dot(by)); const l = bz.length(); if (l < .4) bz.addScaledVector(tmp3.copy(vR).addScaledVector(by, -vR.dot(by)), bz.dot(vR) < 0 ? l - .4 : .4 - l); bz.normalize(); tailTo.copy(bz);
   bx.crossVectors(by, bz).normalize(); basis.makeBasis(bx, by, bz); wantQ.setFromRotationMatrix(basis);
   dq.copy(ship.quat).invert().premultiply(wantQ); if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
@@ -702,7 +708,8 @@ function visuals(dt, raw) {
     if (game === 'entry') entry.view(raw, portrait, camP, camL); else { drawFree(dt); viewFree(raw, portrait, dist); }
   }
   tmp.copy(ship.pos); if (thing) tmp.add(focus).multiplyScalar(.5); sun.target.position.copy(tmp); sun.position.copy(tmp).addScaledVector(sunD, 300);
-  shk *= Math.exp(-6.5 * raw); camera.position.copy(camP).add(tmp.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(shk * .55)); camera.lookAt(camL); camera.rotateZ(rnd(-.004, .004) * shk);
+  shk *= Math.exp(-6.5 * raw); if (game !== 'entry') camera.up.set(0, 1, 0).lerp(vU, menu ? 0 : near(Math.abs(vF.y), .7, .95)).normalize();  // keeps the picture upright when looking straight down
+  camera.position.copy(camP).add(tmp.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(shk * .55)); camera.lookAt(camL); camera.rotateZ(rnd(-.004, .004) * shk);
   camera.updateProjectionMatrix(); camera.updateMatrixWorld(); world.sky.position.copy(camera.position); if (game === 'entry') entry.lower(world.sky);
   const h = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); glow.uH.value = smoke.uH.value = ice.uH.value = h;
 }
