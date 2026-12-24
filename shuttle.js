@@ -47,7 +47,9 @@ function paint() {
   return made = { body: std({ map: tex(c), roughnessMap: rough }), wing: std({ map: tex(w), roughness: .8 }), fin: std({ map: tex(f), roughness: .8 }), black: std({ map: bt, roughness: .46 }), carbon: std({ color: 0x4b4d52, roughness: .55, metalness: .1 }), liner: std({ color: 0xb8b6ac, roughness: .8, userData: { inner: true } }), bell: std({ color: 0x9a8f88, metalness: 1, roughness: .3 }), hot: std({ color: 0x2c2624, metalness: .6, roughness: .5 }) };
 }
 
-export function shuttle(M, add, Y) {
+// `cargo` leaves the bay empty for something to be carried up; otherwise it holds the docking tunnel and a laboratory.
+export const BAY = Y => ({ y0: Y - 5.6, z0: 21 });
+export function shuttle(M, add, Y, cargo) {
   const P = paint(), z0 = 21, y0 = Y - 5.6; // the docking port, 5.6 m along the bay, lines up with the station
   const W = (x, s, h) => [x, y0 + s, z0 - h];
   const mesh = (pos, uv, idx) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; };
@@ -61,19 +63,23 @@ export function shuttle(M, add, Y) {
   const box = (w, l, t, x, s, h) => new THREE.BoxGeometry(w, l, t).translate(...W(x, s, h)), rod = (r, l, ax, x, s, h, r2 = r, seg = 20) => { const g = new THREE.CylinderGeometry(r2, r, l, seg); if (ax === 'x') g.rotateZ(Math.PI / 2); if (ax === 'h') g.rotateX(-Math.PI / 2); return g.translate(...W(x, s, h)); };
   const egg = (x, s, h, a, b, c) => new THREE.SphereGeometry(1, 28, 18).scale(a, b, c).translate(...W(x, s, h));
 
-  add('Docking tunnel', 'module', 3, [[M.silver, new THREE.CylinderGeometry(1.3, 1, 2.2, 28).rotateX(Math.PI / 2).translate(0, Y, 15.4)], [M.gold, new THREE.CylinderGeometry(1.05, 1.05, 1.7, 28).rotateX(Math.PI / 2).translate(0, Y, 17.1)], [M.bar, new THREE.TorusGeometry(1.15, .13, 8, 28).translate(0, Y, 16.6), new THREE.TorusGeometry(1.15, .13, 8, 28).translate(0, Y, 17.8)]], { solo: 'Harmony node' });
+  if (!cargo) add('Docking tunnel', 'module', 3, [[M.silver, new THREE.CylinderGeometry(1.3, 1, 2.2, 28).rotateX(Math.PI / 2).translate(0, Y, 15.4)], [M.gold, new THREE.CylinderGeometry(1.05, 1.05, 1.7, 28).rotateX(Math.PI / 2).translate(0, Y, 17.1)], [M.bar, new THREE.TorusGeometry(1.15, .13, 8, 28).translate(0, Y, 16.6), new THREE.TorusGeometry(1.15, .13, 8, 28).translate(0, Y, 17.8)]], { solo: 'Harmony node' });
   // Payload bay: belly and side walls, silver lining, open doors with radiators, airlock, laboratory and robot arm.
   const SILL = .19, hinge = m => { const [x, h] = ring(SILL, 0); return [m * Math.abs(x), h]; };
-  const door = (m, inset, a, b) => grid(12, 4, (i, j) => { const u = SILL * (1 - i), s = a + (b - a) * j, [x, h] = ring(u, 0, inset), [hx, hh] = hinge(m), dx = m * Math.abs(x) - hx, dh = h - hh, t = -m * 2.75, c = Math.cos(t), q = Math.sin(t); return [W(hx + dx * c - dh * q, s, hh + dx * q + dh * c), [i, j * 3]]; });
+  const door = (m, inset, a, b) => grid(12, 4, (i, j) => { const u = SILL * (1 - i), s = a + (b - a) * j, [x, h] = ring(u, 0, inset), [hx, hh] = hinge(m), dx = m * Math.abs(x) - hx, dh = h - hh; return [W(hx + dx, s, hh + dh), [i, j * 3]]; });  // built shut, and swung open by the hinges
   const bay = [-9.8, 8.5];
   add('Shuttle payload bay', 'tube', 26, [
     [P.body, skin(...bay, SILL, 1 - SILL, 40, 4), lid(8.45)], [P.liner, skin(-9.7, 8.4, SILL, 1 - SILL, 36, 2, .16), box(4.9, .2, 3, 0, -9.6, .4), ...[-7, -4, -1, 2, 5].map(s => box(4.6, .16, .3, 0, s, -1.9))],
     [M.bar, ...[1, -1].map(m => box(.2, 18.2, .16, ...[hinge(m)[0], -.65, hinge(m)[1]])), rod(.09, 3.6, 'x', 0, 7.4, .9), rod(.09, 3.6, 'x', 0, 4, .9)],
-    [M.silver, rod(1.05, 3.1, 's', 0, 6.9, -.2, 1.05, 26), rod(1.2, 2.6, 'h', 0, 5.6, 1, 1.05, 26)], [M.gold, box(3.4, .8, 1.2, 0, 3.1, -1), rod(.42, .8, 'h', 1.5, 6.6, .4), rod(.42, .8, 'h', -1.5, 6.6, .4)]
+    ...(cargo ? [] : [[M.silver, rod(1.05, 3.1, 's', 0, 6.9, -.2, 1.05, 26), rod(1.2, 2.6, 'h', 0, 5.6, 1, 1.05, 26)], [M.gold, box(3.4, .8, 1.2, 0, 3.1, -1), rod(.42, .8, 'h', 1.5, 6.6, .4), rod(.42, .8, 'h', -1.5, 6.6, .4)]])
   ], { solo: 'Docking tunnel' });
-  add('Shuttle laboratory', 'module', 9, [[M.hull, rod(1.95, 6.2, 's', 0, -4.2, -.05, 1.95, 32)], [M.silver, rod(1.2, .7, 's', 0, -.75, -.05, 1.95, 28), rod(1.95, .7, 's', 0, -7.65, -.05, 1.2, 28), rod(.6, 2.4, 's', 0, .8, -.3)], [M.rail, rod(.05, 5, 's', 1.2, -4.2, 1.75, .05, 6), rod(.05, 5, 's', -1.2, -4.2, 1.75, .05, 6)]], { solo: 'Shuttle payload bay' });
-  for (const m of [1, -1]) add('Payload bay door', 'fin', 1.5, [[P.body, door(m, 0, ...bay)], [M.rad, door(m, .14, bay[0] + .3, bay[1] - .3)], [M.bar, ...[-8, -5, -2, 1, 4, 7].map(s => rod(.13, .5, 's', hinge(m)[0], s, hinge(m)[1], .13, 8))]], { solo: 'Shuttle payload bay' });
-  add('Shuttle robot arm', 'misc', .5, [[M.white, rod(.17, 6.4, 's', -2.35, 4.6, 1.75, .17, 14), rod(.16, 7, 's', -2.35, -2.5, 1.75, .16, 14)], [M.bar, rod(.27, .7, 'x', -2.35, 8, 1.7), rod(.25, .7, 'x', -2.35, 1.2, 1.75), rod(.24, .8, 's', -2.35, -6.2, 1.75)]], { solo: 'Shuttle payload bay' });
+  if (!cargo) add('Shuttle laboratory', 'module', 9, [[M.hull, rod(1.95, 6.2, 's', 0, -4.2, -.05, 1.95, 32)], [M.silver, rod(1.2, .7, 's', 0, -.75, -.05, 1.95, 28), rod(1.95, .7, 's', 0, -7.65, -.05, 1.2, 28), rod(.6, 2.4, 's', 0, .8, -.3)], [M.rail, rod(.05, 5, 's', 1.2, -4.2, 1.75, .05, 6), rod(.05, 5, 's', -1.2, -4.2, 1.75, .05, 6)]], { solo: 'Shuttle payload bay' });
+  for (const m of [1, -1]) add('Payload bay door', 'fin', 1.5, [[P.body, door(m, 0, ...bay)], [M.rad, door(m, .14, bay[0] + .3, bay[1] - .3)], [M.bar, ...[-8, -5, -2, 1, 4, 7].map(s => rod(.13, .5, 's', hinge(m)[0], s, hinge(m)[1], .13, 8))]], { solo: 'Shuttle payload bay', door: m, hinge: new THREE.Vector3(...W(hinge(m)[0], 0, hinge(m)[1])) });
+  // The robot arm at its real reach: 6.4 m to the elbow, 7.1 m to the wrist, then the hand. It lies along the sill until it is needed.
+  const ax = -2.62, ah = 1.95, joint = (s, r = .24) => [rod(r, .62, 'x', ax, s, ah), rod(r * .8, .5, 's', ax, s, ah)], at0 = s => new THREE.Vector3(...W(ax, s, ah));
+  add('Shuttle arm, upper boom', 'misc', .5, [[M.white, rod(.165, 5.7, 's', ax, 4.71, ah, .165, 14)], [M.bar, ...joint(7.9, .28), rod(.2, .8, 'h', ax, 7.9, 1.6), ...joint(1.75)]], { solo: 'Shuttle payload bay', hinge: at0(7.9) });
+  add('Shuttle arm, lower boom', 'misc', .4, [[M.white, rod(.165, 6.3, 's', ax, -2, ah, .165, 14)], [M.bar, ...joint(1.4, .22), ...joint(-5.3, .2)], [M.gold, box(.3, .34, .3, ax, .7, ah + .24)]], { solo: 'Shuttle arm, upper boom', hinge: at0(1.52) });
+  add('Shuttle arm hand', 'misc', .15, [[M.bar, rod(.17, 1, 's', ax, -6.15, ah), rod(.24, .3, 's', ax, -5.7, ah)], [M.white, rod(.22, .75, 's', ax, -7, ah, .19)], [M.dark, rod(.2, .1, 's', ax, -7.4, ah)]], { solo: 'Shuttle arm, lower boom', hinge: at0(-5.54) });
   add('Shuttle cabin', 'module', 20, [[P.body, skin(8.5, 16, 0, 1, 56, 26), lid(8.55)], [P.carbon, skin(15.9, 16.68, 0, 1, 36, 5)], [M.window, box(.5, .06, .3, .6, 8.46, 1.7), box(.5, .06, .3, -.6, 8.46, 1.7)]], { solo: 'Shuttle payload bay' });
   // Tail end: engine bay, manoeuvring pods, three main engines, body flap.
   const bell = (r, l, tilt, x, s, h) => { const p = []; for (let i = 0; i <= 12; i++) { const t = i / 12; p.push(new THREE.Vector2(r * (.3 + .7 * Math.pow(t, .55)), -l * t)); } const rings = [.3, .5, .7, .88, 1].map(t => new THREE.TorusGeometry(r * (.3 + .7 * Math.pow(t, .55)) + .02, .045, 6, 28).rotateX(Math.PI / 2).translate(0, -l * t, 0)), all = mergeGeometries([new THREE.LatheGeometry(p, 32), ...rings].map(g => g.toNonIndexed())); return all.rotateX(tilt).translate(...W(x, s, h)); };

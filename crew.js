@@ -5,16 +5,27 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a + Math.random() * (b - a), damp = (k, dt) => 1 - Math.exp(-k * dt);
 const SIZE = 1, // life size, about two metres tall in the suit
   SEG = 14, JOBS = {  // [part, outward direction, along the part]
-  iss: [['P1 truss', [0, 0, 1], 1.4], ['Kibo locker', [0, 1, 0], 0], ['Starship oxygen tank', [.45, 0, .9], 2], ['Inflatable habitat', [0, .2, 1], -1.4]], hubble: [['Middle tube', [.5, .86, 0], 0]], webb: []
+  iss: [['P1 truss', [0, 0, 1], 1.4], ['Kibo locker', [0, 1, 0], 0], ['Zvezda module', [.3, 1, 0], 2], ['Inflatable habitat', [0, .2, 1], -1.4]], hubble: [['Middle tube', [.5, .86, 0], 0]], webb: []
 };
 const FLYERS = { iss: 2, hubble: 1, webb: 2 };
+const LINE = new THREE.Color(1, 1, 1), HOSE = new THREE.Color(.22, .23, .26);
 const PN = 60, FIX = 3, CALM = 1.8; // patches kept, seconds to weld one, seconds without a hit nearby before anyone goes in
 
 function suit(M) {
   const cap = (r, l, x, y, z, rx = 0, rz = 0) => new THREE.CapsuleGeometry(r, l, 5, 12).rotateX(rx).rotateZ(rz).translate(x, y, z), box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), sph = (r, x, y, z) => new THREE.SphereGeometry(r, 20, 14).translate(x, y, z), rng = (r, t, x, y, z, rx = Math.PI / 2) => new THREE.TorusGeometry(r, t, 8, 20).rotateX(rx).translate(x, y, z);
   const mer = l => mergeGeometries(l.map(g => g.index ? g.toNonIndexed() : g));
   const S = { cloth: new THREE.MeshStandardMaterial({ color: 0xd3d1cb, roughness: .82, metalness: 0 }), grey: new THREE.MeshStandardMaterial({ color: 0x8c9299, roughness: .4, metalness: .7 }), visor: new THREE.MeshStandardMaterial({ color: 0xf0b445, roughness: .08, metalness: 1 }), red: new THREE.MeshStandardMaterial({ color: 0xc02a2a, roughness: .7 }), dark: M.dark };
-  const make = jet => {
+  // The suit from Polaris Dawn: slim and white with grey panels, black boots and fingertips, a round helmet that is mostly a copper-coated visor,
+  // and no backpack, because air comes down the line.
+  const X = { white: new THREE.MeshStandardMaterial({ color: 0xe9e9e6, roughness: .6 }), grey: new THREE.MeshStandardMaterial({ color: 0x74787e, roughness: .7 }), black: new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: .55 }), visor: new THREE.MeshStandardMaterial({ color: 0xb8643a, roughness: .1, metalness: 1 }) };
+  const slim = () => {
+    const g = new THREE.Group(), body = new THREE.Group(); g.add(body); const put = (to, m, ...l) => to.add(new THREE.Mesh(mer(l), m));
+    put(body, X.white, cap(.19, .42, 0, .2, .005).scale(1.05, 1, .95), sph(.185, 0, .74, -.02), box(.36, .1, .2, 0, .5, 0)); put(body, X.visor, sph(.165, 0, .745, .055).scale(1.02, 1, 1)); put(body, X.grey, rng(.15, .03, 0, .575, 0), ...[-.075, .075].map(x => cap(.175, .36, x, .2, 0).scale(1, 1, .8)), rng(.2, .02, 0, -.06, 0)); put(body, X.black, box(.12, .16, .07, .1, .02, .19), box(.03, .3, .02, 0, .3, .18), new THREE.CylinderGeometry(.045, .045, .12, 12).rotateX(Math.PI / 2).translate(-.12, .02, .2));
+    const limb = (x, y, l, foot) => { const a = new THREE.Group(); a.position.set(x, y, 0); put(a, X.white, cap(foot ? .105 : .08, l, 0, -l / 2 - .03, 0)); put(a, X.grey, rng(foot ? .108 : .083, .018, 0, -l * .45, 0), rng(foot ? .108 : .083, .018, 0, -l * .56, 0), box(foot ? .05 : .04, l * .5, .1, x < 0 ? -.09 : .09, -l * .3, 0)); put(a, X.black, ...(foot ? [cap(.1, .16, 0, -l - .02, 0), box(.17, .11, .33, 0, -l - .2, .06)] : [sph(.075, 0, -l - .13, .01)])); body.add(a); return a; };
+    const arms = [limb(-.29, .45, .5), limb(.29, .45, .5)], legs = [limb(-.12, -.08, .66, 1), limb(.12, -.08, .66, 1)]; g.scale.setScalar(SIZE); g.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); return { g, body, arms, legs };
+  };
+  const make = (jet, spacex) => {
+    if (spacex) return slim();
     const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
     body.add(new THREE.Mesh(mer([cap(.27, .34, 0, .18, 0), sph(.235, 0, .72, -.02), box(.52, .72, .24, 0, .26, -.34), box(.4, .16, .2, 0, .7, -.32), box(.34, .2, .12, 0, .28, .28)]), S.cloth), new THREE.Mesh(sph(.2, 0, .72, .075).scale(1, 1, 1), S.visor), new THREE.Mesh(mer([rng(.2, .035, 0, .53, 0), rng(.26, .035, 0, -.12, 0), box(.12, .06, .05, -.08, .3, .36), box(.06, .06, .05, .08, .3, .36), ...[-.19, .19].map(x => box(.05, .09, .1, x, .9, 0))]), S.grey));
     const limb = (x, y, l, foot) => { const a = new THREE.Group(); a.position.set(x, y, 0); const parts = [cap(foot ? .135 : .105, l, 0, -l / 2 - .04, 0), foot ? box(.2, .14, .36, 0, -l - .22, .07) : sph(.1, 0, -l - .16, .01)]; a.add(new THREE.Mesh(mer(parts), S.cloth), new THREE.Mesh(foot ? rng(.14, .03, 0, -l * .72, 0) : rng(.11, .03, 0, -l * .95, 0), S.grey), new THREE.Mesh(rng(foot ? .145 : .115, .028, 0, -l * .4, 0), S.red)); body.add(a); return a; };
@@ -55,6 +66,10 @@ export class Crew {
     this.total = this.list.length;
     this.step(.001, { pos: V(9e3) }, V()); for (const a of this.list) a.fresh = false;
   }
+  // Someone steps out of a door in a SpaceX suit and moves along the hull on a line to their place.
+  send(kind, part, { at, n, hook, door }) {
+    const a = { ...this.make(false, true), jet: false, hose: true, head: -1, p: this.thing.on(part, door), v: V().copy(part.body.v), q: part.body.q.clone(), t: rnd(0, 9), state: 'work', rest: rnd(5, 8), fresh: true, obj: kind, base: { part, n, at, hook }, tie: { part, hook, n } }; this.scene.add(a.g); this.list.push(a); this.total = Math.max(this.total, this.list.length); return a;
+  }
   // Something dangerous happened near here. Anyone close lets go and jets clear.
   scare(at, r) { this.alarms.push({ at: at.clone(), t: 0 }); if (this.alarms.length > 24) this.alarms.shift(); for (const a of this.list) if (a.state !== 'out' && a.state !== 'flee' && a.p.distanceTo(at) < (a.state === 'defuse' ? 6 : a.state === 'work' ? r : r * .7)) this.bail(a, at); }
   bail(a, from) {
@@ -91,7 +106,7 @@ export class Crew {
   }
   line(a) {
     const b = a.tie.part.body, p0 = a.p.clone(), p1 = this.thing.on(a.tie.part, a.tie.hook), sag = V(Math.sin(a.t * .3), Math.cos(a.t * .23), Math.sin(a.t * .19 + 2)).multiplyScalar(1.1).addScaledVector(a.tie.n.clone().applyQuaternion(b.q), 1.4); let prev = p0;
-    for (let i = 1; i <= SEG; i++) { const t = i / SEG, x = p0.clone().lerp(p1, t).addScaledVector(sag, Math.sin(Math.PI * t) * (1 + .25 * Math.sin(t * 9 + a.t))); this.segment(this.ropes++, prev, x); prev = x; }
+    for (let i = 1; i <= SEG; i++) { const t = i / SEG, x = p0.clone().lerp(p1, t).addScaledVector(sag, Math.sin(Math.PI * t) * (1 + .25 * Math.sin(t * 9 + a.t))); this.rope.setColorAt(this.ropes, a.hose ? HOSE : LINE); this.segment(this.ropes++, prev, x); prev = x; } this.rope.instanceColor.needsUpdate = true;
   }
   // Work is always reached from outside: anyone starting round the back first heads for a point well out in front of it.
   front(a, at, n, stand, out) { const r = a.p.clone().sub(at), h = r.dot(n), side = r.addScaledVector(n, -h).length(); return side > 2.5 && h < Math.min(out, side * .55) ? stand.clone().addScaledVector(n, Math.min(out, side * .6 + 3)) : stand; }
@@ -110,7 +125,7 @@ export class Crew {
         if (!a.part.alive || (a.part.body !== a.home && a.part.body !== main)) { this.bail(a, th.mid(a.part)); continue; }
         const b = a.part.body; if (b.w.length() > .35) { this.bail(a, b.pos); continue; }
         const l = a.at.clone(); l.x += Math.sin(a.t * .5) * .25; l.y += Math.sin(a.t * .37 + 1) * .22; l.addScaledVector(a.n, Math.sin(a.t * .6) * .15); th.on(a.part, l, a.p); th.velAt(b, a.p, a.v);
-        f.copy(a.n).negate(); up.set(0, 1, 0); if (Math.abs(f.y) > .8) up.set(0, 0, 1); f.applyQuaternion(b.q); up.applyQuaternion(b.q); reachOut = 1;
+        f.copy(a.n).negate(); up.set(0, a.head || 1, 0); if (Math.abs(f.y) > .8) up.set(0, 0, 1); f.applyQuaternion(b.q); up.applyQuaternion(b.q); reachOut = 1;
         const d = a.p.distanceTo(ship.pos); if (d < 42) wave = 1;
         a.tie = { part: a.part, hook: a.hook, n: a.n }; this.line(a);
       } else if (a.state === 'work' && a.base && a.base.part.alive && a.base.part.body === main && main.w.length() < .3) {  // back along the line to their own job

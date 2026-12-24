@@ -1,6 +1,6 @@
 # Rapid Unscheduled Deployment
 
-A 3D browser game. Fly a Starship above Earth, fire Starlinks from its dispenser, and watch the space station, Hubble or Webb bend, leak and break apart. It works on phones and computers.
+A 3D browser game. Fly a Starship above Earth, fire Starlinks from its dispenser, and watch the space station, Hubble, Webb, a space shuttle or a crew Starship bend, leak and break apart. It works on phones and computers.
 
 **Play:** https://talmiller2.github.io/starship-game/
 

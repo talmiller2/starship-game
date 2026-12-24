@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Rapid Unscheduled Deployment</title>
-<meta name="description" content="Fly a Starship above Earth, deploy Starlinks at the space station, Hubble and Webb, and watch them break apart. Plays in your browser, on phone or computer.">
+<meta name="description" content="Fly a Starship above Earth, deploy Starlinks at the space station, Hubble, Webb, a space shuttle and a crew Starship, and watch them break apart. Plays in your browser, on phone or computer.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rapid Unscheduled Deployment">
 <meta property="og:title" content="Rapid Unscheduled Deployment">
-<meta property="og:description" content="Fly a Starship above Earth, deploy Starlinks at the space station, Hubble and Webb, and watch them break apart. Plays in your browser, on phone or computer.">
+<meta property="og:description" content="Fly a Starship above Earth, deploy Starlinks at the space station, Hubble, Webb, a space shuttle and a crew Starship, and watch them break apart. Plays in your browser, on phone or computer.">
 <meta property="og:url" content="https://talmiller2.github.io/starship-game/">
 <meta property="og:image" content="https://talmiller2.github.io/starship-game/preview.jpg">
 <meta property="og:image:type" content="image/jpeg">
@@ -103,6 +103,8 @@ small,small a{font-size:13px;color:#a7b4c4}
 dl{display:grid;grid-template-columns:1fr auto;gap:4px 34px;margin:0;text-align:left}dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 #loading{position:fixed;inset:0;display:grid;place-content:center;gap:12px;background:#000;padding:24px;text-align:center}
 #loading div{height:4px;width:220px;margin:auto;background:#ffffff2b}#bar{display:block;height:100%;width:0;background:var(--ink);transition:width .3s}
+.six{display:grid;grid-template-columns:repeat(3,auto);gap:4px;justify-items:start}
+@media(min-width:600px){.six{display:flex}#menu fieldset{flex-wrap:nowrap}}
 @media(max-width:440px){#crew,#spent,#pests{font-size:16px}#menu fieldset{gap:3px}#menu legend{width:58px}#menu .seg span{padding:0 7px}}
 @media(max-width:400px){#menu .seg{font-size:15px}#menu .seg span{font-size:15px}#menu legend{width:54px}}
 @media(max-width:400px){#mult{font-size:17px}#crew,#spent,#pests{font-size:15px}.sys{width:190px;gap:6px}.sys button{width:43px;min-height:43px}.sys .wide{padding:0 7px;font-size:14px}}
@@ -140,7 +142,7 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 34px;margin:0;text-align:
   <header><h1>Rapid Unscheduled Deployment</h1></header>
   <footer>
     <div class="row"><button id="launch" class="go">Launch</button><button id="entry" hidden>Re-entry <i>experimental</i></button><b id="best"></b></div>
-    <fieldset class="seg"><legend>Targets</legend><label><input type="checkbox" name="objects" value="iss"><span>Station</span></label><label><input type="checkbox" name="objects" value="hubble"><span>Hubble</span></label><label><input type="checkbox" name="objects" value="webb"><span>Webb</span></label><label><input type="checkbox" name="objects" value="neutron"><span>Neutron</span></label></fieldset>
+    <fieldset class="seg"><legend>Targets</legend><div class="six"><label><input type="checkbox" name="objects" value="iss"><span>Station</span></label><label><input type="checkbox" name="objects" value="hubble"><span>Hubble</span></label><label><input type="checkbox" name="objects" value="webb"><span>Webb</span></label><label><input type="checkbox" name="objects" value="shuttle"><span>Shuttle</span></label><label><input type="checkbox" name="objects" value="starship"><span>Starship</span></label><label><input type="checkbox" name="objects" value="neutron"><span>Neutron</span></label></div></fieldset>
     <fieldset class="seg"><legend>Time</legend><label><input type="radio" name="sky" value="day"><span>Day</span></label><label><input type="radio" name="sky" value="dusk"><span>Sunset</span></label><label><input type="radio" name="sky" value="night"><span>Night</span></label></fieldset>
     <fieldset class="seg"><legend>Clouds</legend><label><input type="radio" name="clouds" value="on"><span>On</span></label><label><input type="radio" name="clouds" value="off"><span>Off</span></label></fieldset>
   </footer>

@@ -31,10 +31,10 @@ export class Structure {
       const a = parts[i], b = parts[j], lo = V(), hi = V(); let touch = true;
       for (const x of AX) { lo[x] = Math.max(a.c[x] - a.h[x], b.c[x] - b.h[x]); hi[x] = Math.min(a.c[x] + a.h[x], b.c[x] + b.h[x]); if (lo[x] - hi[x] > .5) touch = false; }
       if (!touch) continue; a.near.add(b); b.near.add(a);
-      if (a.solo === b.name || b.solo === a.name || (!a.solo && !b.solo)) { const s = Math.min(a.k.joint, b.k.joint), o = { a, b, hp: s, max: s, at: lo.add(hi).multiplyScalar(.5) }; this.hinge(o); this.joints.push(o); a.joints.push(o); b.joints.push(o); }
+      if (a.obj === b.obj && a.group === b.group && (a.solo === b.name || b.solo === a.name || (!a.solo && !b.solo))) { const s = Math.min(a.k.joint, b.k.joint), o = { a, b, hp: s, max: s, at: lo.add(hi).multiplyScalar(.5) }; this.hinge(o); this.joints.push(o); a.joints.push(o); b.joints.push(o); }
     }
     this.total = parts.reduce((s, p) => s + p.mass, 0);
-    for (const o of new Set(parts.map(p => p.obj))) this.make(parts.filter(p => p.obj === o), null);  // separate spacecraft start as separate bodies
+    const own = p => p.obj + (p.group || ''); for (const o of new Set(parts.map(own))) this.make(parts.filter(p => own(p) === o), null);  // separate spacecraft start as separate bodies
   }
   dispose() { for (const b of this.bodies) this.scene.remove(b.g); for (const p of this.parts) p.node.traverse(m => m.geometry?.dispose()); this.bodies = []; }
 
@@ -280,7 +280,7 @@ export class Structure {
   collide() {
     const B = this.bodies;
     for (let i = 0; i < B.length; i++) for (let k = i + 1; k < B.length; k++) {
-      const a = B[i], b = B[k]; if (a.pos.distanceTo(b.pos) > a.rad + b.rad) continue; let n = 0;
+      const a = B[i], b = B[k]; if (a.mate === b || b.mate === a) continue; if (a.pos.distanceTo(b.pos) > a.rad + b.rad) continue; let n = 0;
       const wb = b.parts.map(p => this.mid(p)), qb = b.parts.map(p => b.q.clone().multiply(p.Q));
       for (const pa of a.parts) { const ca = this.mid(pa), qA = a.q.clone().multiply(pa.Q); for (let m = 0; m < wb.length; m++) { const pb = b.parts[m]; if (ca.distanceTo(wb[m]) > pa.r + pb.r || pa.near.has(pb)) continue; const c = obb(ca, qA, pa.h, wb[m], qb[m], pb.h); if (c && ++n < 5) this.contact(a, pa, b, pb, c); } }
     }

@@ -1,10 +1,10 @@
 // Procedural models: the ship, its Starlinks, and everything it can hit.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { shuttle } from './shuttle.js';
+import { shuttle, BAY } from './shuttle.js';
 import { neutronParts } from './neutron.js';
 import { Tiles, GRID } from './tiles.js';
-import { profile, skinPiece, fittings, engines, tiled, SLOT, SLOT_HALF } from './starship.js';
+import { profile, skinPiece, fittings, engines, tiled, SLOT, SLOT_HALF, radius as shipRadius } from './starship.js';
 
 const canvasTex = (w, h, draw, srgb = true) => {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -287,17 +287,53 @@ function visitors(M, add, mod, Y) {
   // Commercial inflatable module on Tranquility.
   { const x0 = -9, p = [[1.1, 0], [1.3, .5]]; for (let i = 0; i <= 48; i++) { const t = i / 48, end = Math.min(1, Math.sin(Math.PI * Math.min(1, Math.max(0, t))) * 2.6); p.push([1.3 + (1.62 + .16 * Math.abs(Math.sin(t * Math.PI * 5))) * Math.sqrt(end), .5 + t * 9]); } p.push([.01, 9.9]);
     add('Inflatable habitat', 'module', 8, [[M.cloth, new THREE.LatheGeometry(p.map(q => new THREE.Vector2(...q)), 44).rotateZ(Math.PI / 2).translate(x0, Y, -4.2)], [M.bar, G.cyl(1.25, .7, 'x', x0 - .1, Y, -4.2, 1.25, 26), G.cyl(1, .3, 'x', x0 - 10, Y, -4.2, 1, 24)]], { solo: 'Tranquility node', cyl: { ax: 'x', r: 3 } }); }
-  shuttle(M, add, Y);
-  // A second Starship standing on its nose above Zarya: the same V3 as yours, cut into sections that can part.
-  { const z = -13.3, foot = Y + 4.3, at = g => g.rotateX(Math.PI).rotateY(3.6).translate(0, foot + 52, z), cyl = { ax: 'y', r: 4.5 }, all = [...fittings(), ...engines()], done = new Set(), skin = new Tiles(M.shipSkin, M.shipCovered).skin;
-    add('Docking mast', 'truss', 3, [[M.bar, G.cyl(.9, 3.2, 'y', 0, Y + 3.2, z, .9, 20)], [M.gold, G.cyl(1.25, .8, 'y', 0, Y + 4.3, z, 1.25, 24)]], { solo: 'Zarya module' });
-    const flaps = {}, sect = (name, kind, mass, a, b, solo, extra = []) => {
-      const m = {}; for (const f of all) if (!done.has(f) && f[2] >= a && f[2] < b) { done.add(f); const g = f[1]; g.computeBoundingBox(); const bb = g.boundingBox, w = Math.max(bb.max.x, -bb.min.x); (w > 7 ? ((flaps[name] ??= {})[bb.max.x > 7 ? 1 : -1] ??= []) : (m[f[0]] ??= [])).push(w > 7 ? [M.shipMats[f[0]], at(g)] : at(g)); }
-      add(name, kind, mass, [[skin, at(skinPiece(a, Math.min(b, 51.6)))], ...Object.entries(m).map(([k, g]) => [M.shipMats[k], ...g]), ...extra], { solo, cyl });
-      for (const p of Object.values(flaps[name] || {})) add('Starship flap', 'fin', 3, p, { solo: name });
-    };
-    sect('Starship cabin', 'module', 22, 34, 52, 'Docking mast', [[M.bar, at(G.cyl(1.5, 1.4, 'y', 0, 51, 0, 1.5, 24))]]);
-    sect('Starship methane tank', 'tank', 20, 21, 34, 'Starship cabin'); sect('Starship oxygen tank', 'tank', 24, 8, 21, 'Starship methane tank'); sect('Starship engines', 'tube', 26, 0, 8, 'Starship oxygen tank'); }
+}
+// The crew Starship: the same V3 as yours with a big window in the nose, cut into sections that can part. It is built where it docks,
+// standing on its nose above Zarya.
+const SHIP = { z: -13.3, foot: -6.4 + 4.3, turn: 3.6 }, place = g => g.rotateX(Math.PI).rotateY(SHIP.turn).translate(0, SHIP.foot + 52, SHIP.z);
+export const shipPoint = (t, y, out = 0) => { const a = t * Math.PI / 180, r = shipRadius(y) + out; return new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r).applyAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI).applyAxisAngle(new THREE.Vector3(0, 1, 0), SHIP.turn).add(new THREE.Vector3(0, SHIP.foot + 52, SHIP.z)); };
+let cabin; // the lit decks behind the glass, painted once
+function cabinTex() {
+  if (cabin) return cabin; const W = 1024, H = 640, [c, g] = paper(W, H); const q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, '#2b2a2c'); q.addColorStop(1, '#51463a'); g.fillStyle = q; g.fillRect(0, 0, W, H);
+  for (const [y, h] of [[0, 190], [200, 205], [415, 225]]) {  // three decks, each with a strip of light in its ceiling
+    const l = g.createLinearGradient(0, y, 0, y + h); l.addColorStop(0, '#ffe9c4'); l.addColorStop(.16, '#c79a62'); l.addColorStop(.7, '#6a4d33'); l.addColorStop(1, '#3a2c22'); g.fillStyle = l; g.fillRect(0, y, W, h); g.fillStyle = '#fff6e0'; g.fillRect(0, y, W, 9); g.fillStyle = '#17181a'; g.fillRect(0, y + h, W, 12);
+    for (let x = rnd(10, 60); x < W; x += rnd(70, 150)) { const k = Math.random(), w = rnd(26, 70); if (k < .35) { g.fillStyle = '#2c3a4e'; g.fillRect(x, y + h * .35, w, h * .3); g.fillStyle = '#9fd0ff'; g.fillRect(x + 4, y + h * .38, w - 8, h * .22); } else if (k < .6) { g.fillStyle = '#3f6b3a'; for (let i = 0; i < 9; i++) { g.beginPath(); g.arc(x + rnd(0, w), y + h * rnd(.62, .9), rnd(8, 18), 0, 7); g.fill(); } } else { g.fillStyle = '#4b3a2e'; g.fillRect(x, y + h * .66, w, h * .34); } }
+    for (let i = 0; i < 3; i++) { const x = rnd(60, W - 60), b = y + h * rnd(.45, .62), a = rnd(-.7, .7); g.save(); g.translate(x, b); g.rotate(a); g.fillStyle = '#15171c'; g.beginPath(); g.arc(0, -34, 13, 0, 7); g.fill(); g.beginPath(); g.ellipse(0, 6, 15, 30, 0, 0, 7); g.fill(); g.lineWidth = 9; g.lineCap = 'round'; g.strokeStyle = '#15171c'; g.beginPath(); g.moveTo(-10, -12); g.lineTo(-34, -34); g.moveTo(10, -12); g.lineTo(32, 6); g.moveTo(-6, 30); g.lineTo(-14, 62); g.moveTo(6, 30); g.lineTo(20, 58); g.stroke(); g.restore(); }  // people floating at the glass
+  }
+  const t = texOf(c, 1); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return cabin = t;
+}
+const WIN = [40.9, 48.4], HALF = 52;
+function crewWindow(M) {
+  const [a, b] = WIN, half = y => HALF - 9 * ((y - a) / (b - a)) ** 2, n = 16, m = 40, pos = [], uv = [], idx = [], P = (t, y, out) => { const k = t * Math.PI / 180, r = shipRadius(y) + out; return new THREE.Vector3(Math.sin(k) * r, y, Math.cos(k) * r); };
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= m; i++) { const y = a + (b - a) * j / n, t = (i / m * 2 - 1) * half(y); pos.push(...P(t, y, .05).toArray()); uv.push(i / m, j / n); } for (let j = 0; j < n; j++) for (let i = 0; i < m; i++) { const o = j * (m + 1) + i; idx.push(o, o + 1, o + m + 1, o + 1, o + m + 2, o + m + 1); }
+  const glass = new THREE.BufferGeometry(); glass.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); glass.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); glass.setIndex(idx); glass.computeVertexNormals();
+  const bars = [], line = (f, r) => { for (let i = 0; i < 14; i++) bars.push(barBetween(f(i / 14), f((i + 1) / 14), r)); }; for (let k = 0; k <= 7; k++) line(u => { const y = a + (b - a) * u; return P((k / 7 * 2 - 1) * half(y), y, .09); }, k % 7 ? .075 : .17); for (let k = 0; k <= 4; k++) line(u => { const y = a + (b - a) * k / 4; return P((u * 2 - 1) * half(y), y, .09); }, k % 4 ? .075 : .17);
+  M.crewGlass ??= std({ color: 0x0c1016, roughness: .07, metalness: .55, emissive: 0xffffff, emissiveMap: cabinTex(), emissiveIntensity: .85, side: THREE.DoubleSide });
+  // The door the astronauts use, with handrails and a lamp on either side.
+  const out = (g, t, y, o) => g.translate(0, 0, shipRadius(y) + o).rotateY(t * Math.PI / 180).translate(0, y, 0);
+  return [[M.crewGlass, glass], [M.bar, ...bars, ...[-1, 1].map(s => out(G.cyl(.045, 2.6, 'y', s * 1.15, 0, .14, .045, 8), 0, HATCH, 0)), out(G.box(1.9, .12, .16, 0, 1.18, 0), 0, HATCH, .05), out(G.box(1.9, .12, .16, 0, -1.18, 0), 0, HATCH, .05), ...[-.95, .95].map(x => out(G.box(.12, 2.4, .16, x, 0, 0), 0, HATCH, .02))], [M.hatch ??= std({ color: 0x08090b, roughness: 1, metalness: 0 }), out(G.box(1.8, 2.3, .06, 0, 0, 0), 0, HATCH, .06)], [M.window, ...[-1.5, 1.5].map(x => out(G.box(.22, .22, .1, x, 1, 0), 0, HATCH, -.12))]];
+}
+const HATCH = 38.1;
+// Where the spacewalkers go: [angle from the steel side, height]. Their lines run back to the door.
+export const shipSpots = () => [[-4, 44.6], [-46, 39.2], [34, 36.2]].map(([t, y]) => { const p = shipPoint(t, y, 1.15), n = shipPoint(t, y, 2.15).sub(p); return { at: p, n: n.normalize(), hook: shipPoint(0, HATCH, .1), door: shipPoint(0, HATCH, .8) }; });
+export const shipTail = () => shipPoint(0, 0).setX(0).setZ(SHIP.z);
+function starshipParts(M) {
+  const P = [], add = (name, kind, mass, mats, o = {}) => P.push({ name, kind, mass, mats, ...o }), Y = -6.4, z = SHIP.z, at = place, cyl = { ax: 'y', r: 4.5 }, all = [...fittings().filter(f => !(f[0] === 'dark' && f[2] === 41)), ...engines()], done = new Set(), skin = new Tiles(M.shipSkin, M.shipCovered).skin, fit = { ...M.shipMats, steel: M.dullSteel ??= Object.assign(M.shipSteel.clone(), { roughness: .68 }) }; skin.roughness = 1.8;  // a duller, more brushed steel, so that the sun's glint doesn't drown the window
+  add('Docking port', 'truss', 3, [[M.bar, G.cyl(.9, 2, 'y', 0, Y + 3.1, z, .9, 20)], [M.gold, G.cyl(1.25, .8, 'y', 0, Y + 4.3, z, 1.25, 24)]]);
+  const flaps = {}, sect = (name, kind, mass, a, b, solo, extra = []) => {
+    const m = {}; for (const f of all) if (!done.has(f) && f[2] >= a && f[2] < b) { done.add(f); const g = f[1]; g.computeBoundingBox(); const bb = g.boundingBox, w = Math.max(bb.max.x, -bb.min.x); (w > 7 ? ((flaps[name] ??= {})[bb.max.x > 7 ? 1 : -1] ??= []) : (m[f[0]] ??= [])).push(w > 7 ? [fit[f[0]], at(g)] : at(g)); }
+    add(name, kind, mass, [[skin, at(skinPiece(a, Math.min(b, 51.6)))], ...Object.entries(m).map(([k, g]) => [fit[k], ...g]), ...extra], { solo, cyl });
+    for (const p of Object.values(flaps[name] || {})) add('Starship flap', 'fin', 3, p, { solo: name });
+  };
+  sect('Starship cabin', 'module', 22, 34, 52, 'Docking port', [[M.bar, at(G.cyl(1.5, 1.4, 'y', 0, 51, 0, 1.5, 24))], ...crewWindow(M).map(([k, ...g]) => [k, ...g.map(at)])]);
+  sect('Starship methane tank', 'tank', 20, 21, 34, 'Starship cabin'); sect('Starship oxygen tank', 'tank', 24, 8, 21, 'Starship methane tank'); sect('Starship engines', 'tube', 26, 0, 8, 'Starship oxygen tank'); return P;
+}
+// The shuttle, with a laboratory and docking tunnel for the station, or on its own with Hubble lying in the bay, mirror end to the tail.
+function shuttleParts(M, { dock }) {
+  const P = [], add = (name, kind, mass, mats, o = {}) => P.push({ name, kind, mass, mats, ...o }), Y = -6.4; shuttle(M, add, Y, !dock); if (dock) return P;
+  const { y0, z0 } = BAY(Y), at = g => g.rotateX(-Math.PI / 2).translate(0, y0 - 2.6, z0), p3 = (x, y, z) => new THREE.Vector3(x, z + y0 - 2.6, z0 - y), n = new THREE.Vector3(-.6, 0, -.8), H = hubbleParts(M, true);
+  for (const o of H) { o.mats = o.mats.map(([m, ...g]) => [m, ...g.map(at)]); if (o.cyl) o.cyl = { ax: 'y', r: o.cyl.r }; Object.assign(o, { cargo: 1, group: 'cargo', axis: o.name === 'Antenna' ? 'z' : 'x', hinge: p3(0, 1.6, 7.1) }); }
+  const mid = H.find(o => o.name === 'Lower tube'); mid.mats.push([M.bar, new THREE.CylinderGeometry(.2, .2, .3, 14).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)).translate(...p3(0, 0, 1).addScaledVector(n, 1.65).toArray())]); H.sort((a, b) => (b === mid) - (a === mid)); Object.assign(mid, { grab: p3(0, 0, 1).addScaledVector(n, 1.8), grabN: n }); return [...P, ...H];
 }
 function issParts(M) {
   const P = [], add = (name, kind, mass, mats, o = {}) => P.push({ name, kind, mass, mats, ...o });
@@ -340,12 +376,12 @@ function issParts(M) {
   return P;
 }
 // Hubble in sections, so it can snap along its length. Real metres.
-function hubbleParts(M) {
+function hubbleParts(M, shut) {
   const P = [], add = (name, kind, mass, mats, o = {}) => P.push({ name, kind, mass, mats, ...o });
   const sec = (name, mass, r, z0, z1, extra = []) => { const n = Math.round((z1 - z0) / .9), c = [[M.silver, G.cyl(r, z1 - z0, 'z', 0, 0, (z0 + z1) / 2, r, 40)], [M.bar, ...Array.from({ length: n + 1 }, (_, i) => G.cyl(r + .03, .07, 'z', 0, 0, z0 + (z1 - z0) * i / n, r + .03, 40)), ...[0, 1, 2, 3].map(i => G.box(.07, .07, z1 - z0, Math.cos(i * 1.57 + .4) * r, Math.sin(i * 1.57 + .4) * r, (z0 + z1) / 2))], ...extra]; add(name, 'tube', mass, c, { cyl: { ax: 'z', r } }); };
   sec('Instrument bay', 9, 2.13, -6.6, -3.2, [[M.gold, G.box(1.2, .8, 1.4, 0, 2, -4.8), G.box(1.2, .8, 1.4, 0, -2, -4.8)]]); sec('Main mirror section', 8, 2.13, -3.2, -.4, [[M.white, G.box(1, .5, 1, 1.9, .6, -1.8), G.box(1, .5, 1, -1.9, .6, -1.8)]]);
   sec('Lower tube', 4, 1.55, -.4, 2.2); sec('Middle tube', 3, 1.55, 2.2, 4.6); sec('Light shield', 2.5, 1.55, 4.6, 7, [[M.black, G.cyl(1.4, .1, 'z', 0, 0, 7, 1.4, 32)]]);
-  add('Aperture door', 'misc', .6, [[M.silver, G.cyl(1.6, .16, 'y', 0, 0, 0, 1.6, 32).rotateX(-.6).translate(0, 2.4, 8.1)]]);
+  add('Aperture door', 'misc', .6, [[M.silver, shut ? G.cyl(1.6, .16, 'z', 0, 0, 7.12, 1.6, 32) : G.cyl(1.6, .16, 'y', 0, 0, 0, 1.6, 32).rotateX(-.6).translate(0, 2.4, 8.1)]]);
   for (const s of [1, -1]) {
     add('Array boom', 'misc', .4, [[M.bar, G.cyl(.09, 1.9, 'x', s * 2.4, 0, .9, .09, 8)]]);
     for (let i = 0; i < 3; i++) add('Solar array', 'wing', .25, [[M.blue, G.box(2.4, .05, 2.3, s * 4.6, 0, .9 + (i - 1) * 2.36)], [M.bar, G.box(2.46, .1, .08, s * 4.6, 0, .9 + (i - 1) * 2.36 - 1.16), G.box(.08, .1, 2.36, s * 3.4, 0, .9 + (i - 1) * 2.36)]]);
@@ -357,13 +393,13 @@ const NAMES = {
   webb: [['Spacecraft bus', 'truss', 9], ...Array(18).fill(['Gold mirror', 'mirror', .5]), ['Secondary mirror', 'misc', .6], ...Array(4).fill(['Sunshield', 'wing', 1]), ['Solar array', 'wing', .7]]
 };
 // Returns fresh parts, centred on their own middles, ready for the physics.
-export function buildObject(which, DEF, MS) {
+export function buildObject(which, DEF, MS, how = {}) {
   const finish = (n, o) => {
     const box = new THREE.Box3().setFromObject(n), c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3()).multiplyScalar(.5); h.max(new THREE.Vector3(.12, .12, .12));
-    n.children.forEach(m => m.geometry.translate(-c.x, -c.y, -c.z)); const fine = /^(Shuttle|Payload bay door|Starship|Dragon|Neutron|Hungry|Satellite dispenser)/.test(o.name);  // hit on their true outline
+    n.children.forEach(m => m.geometry.translate(-c.x, -c.y, -c.z)); const fine = /^(Shuttle|Payload bay door|Starship|Docking port|Dragon|Neutron|Hungry|Satellite dispenser)/.test(o.name);  // hit on their true outline
     return { ...o, node: n, c, h, fine, guts: /^Shuttle (cabin|engines)/.test(o.name) ? 2 : 0 };
   };
-  const k = 1; if (which !== 'webb') return ({ iss: issParts, hubble: hubbleParts, neutron: neutronParts })[which](MS).map(({ mats, ...o }) => {
+  const k = 1; if (which !== 'webb') return ({ iss: issParts, hubble: hubbleParts, neutron: neutronParts, shuttle: shuttleParts, starship: starshipParts })[which](MS, how).map(({ mats, ...o }) => {
     const n = new THREE.Group(); for (const [mat, ...geos] of mats) n.add(new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos.map(x => x.index ? x.toNonIndexed() : x)) : geos[0], mat)); n.children.forEach(m => m.geometry.scale(k, k, k)); if (o.cyl) o.cyl = { ax: o.cyl.ax, r: o.cyl.r * k }; if (o.span) o.span *= k; return finish(n, o);
   });
   const d = DEF[which]; return d.parts.map((p, i) => {
