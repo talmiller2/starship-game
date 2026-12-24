@@ -16,7 +16,9 @@ export class Particles {
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { map: { value: map }, uH: this.uH },
       vertexShader: `attribute vec4 col; attribute float siz; varying vec4 c; uniform float uH;
-        void main(){ c=col; vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=siz<=0.?0.:clamp(siz*uH/max(1.,-m.z),1.,420.); }`,
+        // A burnt-out particle goes off the screen: graphics chips draw a point of size zero as one pixel, which would hang in space for good.
+        void main(){ c=col; if(siz<=0.){ gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; return; }
+          vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=clamp(siz*uH/max(1.,-m.z),1.,420.); }`,
       fragmentShader: `uniform sampler2D map; varying vec4 c; void main(){ float a=texture2D(map,gl_PointCoord).a; gl_FragColor=vec4(c.rgb,c.a*a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -24,6 +26,7 @@ export class Particles {
     }));
     this.mesh.frustumCulled = false; scene.add(this.mesh);
   }
+  clear() { this.life.fill(0); this.s.fill(0); this.c.fill(0); }
   emit(x, y, z, vx, vy, vz, life, size, grow, r, g, b, a = 1, drag = 0) {
     const i = this.i = (this.i + 1) % this.n, k = i * 3, c = i * 4;
     this.p[k] = x; this.p[k + 1] = y; this.p[k + 2] = z; this.v[k] = vx; this.v[k + 1] = vy; this.v[k + 2] = vz;
@@ -34,7 +37,7 @@ export class Particles {
     for (let i = 0; i < this.n; i++) {
       if (this.life[i] <= 0) continue;
       const k = i * 3, t = (this.life[i] -= dt) / this.max[i];
-      if (t <= 0) { this.s[i] = 0; continue; }
+      if (t <= 0) { this.s[i] = this.c[i * 4 + 3] = 0; continue; }
       const d = 1 - Math.min(.9, this.drag[i] * dt);
       for (let j = 0; j < 3; j++) { this.v[k + j] *= d; this.p[k + j] += this.v[k + j] * dt; }
       this.s[i] = this.s0[i] + this.gr[i] * (1 - t); this.c[i * 4 + 3] = this.a[i] * Math.min(1, t * 1.6) * (this.twinkle ? .15 + .85 * Math.abs(Math.sin(this.life[i] * 9 + i)) ** 5 : 1);
@@ -53,6 +56,7 @@ export class Shards {
     for (let i = 0; i < n; i++) { this.mesh.setColorAt(i, c.set(METAL[i % 4])); this.mesh.setMatrixAt(i, m4.makeScale(0, 0, 0)); }
     scene.add(this.mesh);
   }
+  clear() { for (const o of this.d) o.life = Math.min(o.life, 0); }
   burst(p, base, n, speed, size, tint = METAL) {
     this.mesh.instanceColor.needsUpdate = true;
     for (let k = 0; k < n; k++) {
@@ -78,6 +82,7 @@ export class Rings {
       m.visible = false; scene.add(m); return { m, t: 1, size: 1 };
     }); this.i = 0;
   }
+  clear() { for (const r of this.r) r.m.visible = false; }
   fire(p, size, color, k = 2) { const r = this.r[this.i = (this.i + 1) % this.r.length]; r.t = 0; r.size = size; r.m.position.copy(p); r.m.material.color.set(color).multiplyScalar(k); r.m.visible = true; r.m.rotation.set(rnd(-1, 1), rnd(-1, 1), 0); }
   update(dt) { for (const r of this.r) if (r.m.visible) { r.t += dt * 1.5; if (r.t >= 1) { r.m.visible = false; continue; } r.m.scale.setScalar(r.size * (1 - (1 - r.t) ** 3)); r.m.material.opacity = (1 - r.t) ** 2; } }
 }
