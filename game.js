@@ -19,7 +19,7 @@ import { audio } from './audio.js';
 
 /* ---------- Tuning: change these to change the feel ---------- */
 const TUNE = {
-  magazine: 60, reload: 1.3, rateStart: 6, rateMax: 9.5, spinUp: .7, recoil: 4.5, twist: .05,
+  magazine: 60, reload: 1.3, rateStart: 6, rateMax: 9.5, spinUp: .7, recoil: 5, brace: 2.5, twist: .042,
   turnStiff: 70, turnDamp: 14.5, turnMax: 60, hurtShield: .7,
   accel: 30, drag: 1.15, far: 300, start: { iss: 118, hubble: 44, webb: 52, shuttle: 58, starship: 62, neutron: 84 }, close: { iss: [28, 64], hubble: [13, 26], webb: [16, 32], shuttle: [22, 46], starship: [24, 50], neutron: [26, 52] }, shotSpeed: 125, shotMass: .62, shotDamage: 22, slow: .16,
   boost: 95, boostCost: 22, fuelBack: 16,
@@ -119,7 +119,7 @@ const ship = { pos: V(), vel: V(), quat: new THREE.Quaternion(), w: V(), kick: 0
 let shots = [], best = store.get('wishes', 0);
 function reset() {
   for (const o of [glow, smoke, ice, shards, rings]) o.clear(); flash.intensity = 0; thing?.dispose(); thing = null; holeMesh.count = 0; frags.length = fragMesh.count = 0; jets.forEach(j => j.set(0, 0)); basisF.set(0, 0, -1); camera.up.set(0, 1, 0); entry.stop(); crew.clear(); nt.clear(); guests.clear(); wreck.reset(); loose.clear(); plume.group.position.copy(tail).z -= 1; plume.group.quaternion.identity(); setLook(false); setRadar(false); Object.assign(look, { a: 0, b: 0, k: 0 }); beams.forEach(b => b.hide()); blasts.forEach(b => { b.m.visible = false; });
-  shots = []; ship.pos.set(0, 0, 0); ship.vel.set(0, 0, 0); ship.w.set(0, 0, 0); ship.quat.copy(UPRIGHT); skin.rotation.z = ROLL;
+  shots = []; brace.set(0, 0, 0); ship.pos.set(0, 0, 0); ship.vel.set(0, 0, 0); ship.w.set(0, 0, 0); ship.quat.copy(UPRIGHT); skin.rotation.z = ROLL;
   Object.assign(S, { mode: 'play', flee: false, hull: 100, prop: 100, mag: TUNE.magazine, reload: 0, spin: 0, cool: 0, puffT: 0, aligned: 0, burn: 0, bomb: 0, live: null, inv: 0, slow: 0, deployed: 0, boosted: 0, bombs: 0, spentLinks: 0, spentSpicy: 0, landed: 0, cling: 0, shots: 0, views: 0, time: 0, over: 0 });
 }
 
@@ -232,6 +232,7 @@ function flyFree(mx, my, dt) {
     hold.copy(ship.pos).sub(focus).addScaledVector(tmp.copy(ship.vel).sub(focusV), .4); hold.setLength(S.range);
   }
   ship.vel.addScaledVector(push, TUNE.accel * dt);
+  { const k = damp(2, dt); ship.vel.addScaledVector(brace, k); brace.multiplyScalar(1 - k); }
   // With the stick released the flight computer matches speed with the object.
   tmp.copy(ship.vel).sub(focusV).multiplyScalar(Math.exp(-TUNE.drag * (S.flee ? 1 - .55 * S.burn : 1) * dt)); ship.vel.copy(focusV).add(tmp); ship.pos.addScaledVector(ship.vel, dt);
   const pts = [-20, -10, 0, 10, 20].map(z => wreck.warp(V(0, 0, z)).applyQuaternion(ship.quat).add(ship.pos)), hit = thing.shipContact(pts, 4.7, ship, 160);
@@ -524,13 +525,15 @@ const slStreak = inst(SL.streak, new THREE.MeshBasicMaterial({ color: new THREE.
 const bombLamp = new THREE.Group(); bombLamp.add(new THREE.Mesh(new THREE.CapsuleGeometry(.3, 1.15, 6, 14), new THREE.MeshBasicMaterial()), new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, .95, 16), M.dark)); bombLamp.visible = false; scene.add(bombLamp);
 const slotN = V(), mz = V(), noseDir = V();
 const LAY = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2);
+// Every Starlink kicks the ship back hard. Right after each kick the flight computer pushes back against part of it, or a long burst would carry you out of range.
+const brace = V();
 function shoot() {
   slotN.set(0, 1, 0).applyQuaternion(ship.quat); mz.copy(muzzle).applyQuaternion(ship.quat).add(ship.pos);
   if (shots.length >= NS) shots.shift();
   // Straight out of the slot, square to the hull, carrying the ship's own velocity. No steering afterwards.
   shots.push({ p: mz.clone(), v: slotN.clone().multiplyScalar(TUNE.shotSpeed).add(ship.vel), q: ship.quat.clone().multiply(LAY), rs: rnd(-2.2, 2.2), wob: rnd(-.35, .35), age: 0 });
   const k = TUNE.recoil;
-  ship.vel.addScaledVector(slotN, -k); ship.w.add(tmp.crossVectors(tmp2.copy(mz).sub(ship.pos), tmp3.copy(slotN).multiplyScalar(-k * TUNE.twist / 5))); shake(.12 + k * .04);
+  ship.vel.addScaledVector(slotN, -k); brace.addScaledVector(slotN, TUNE.brace); ship.w.add(tmp.crossVectors(tmp2.copy(mz).sub(ship.pos), tmp3.copy(slotN).multiplyScalar(-k * TUNE.twist / 5))); shake(.12 + k * .04);
   for (let i = 0; i < 5; i++) { const s = rnd(18, 70); smoke.emit(mz.x + slotN.x, mz.y + slotN.y, mz.z + slotN.z, slotN.x * s + rnd(-16, 16), slotN.y * s + rnd(-8, 8), slotN.z * s, rnd(.12, .32), 1.2, 8, .9, .94, 1, .2, 0); }
   glow.emit(mz.x + slotN.x * 2, mz.y + slotN.y * 2, mz.z + slotN.z * 2, 0, 0, 0, .06, 8, 3, 1.5, 1.2, .9, .6);
   S.spentLinks++; audio.shot(S.deployed++); if (S.deployed % 3 === 0) navigator.vibrate?.(9);
