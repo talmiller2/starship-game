@@ -8,6 +8,8 @@ import { buildWorld, noiseTexture, glowTexture } from './world.js';
 import { makeMaterials, buildShip, ROLL, buildTargets, starlinkGeometry, stationMaterials, buildObject } from './models.js';
 import { Structure } from './station.js';
 import { Neutron, PESTS } from './neutron.js';
+import { Hull } from './hull.js';
+import { LooseTiles } from './tiles.js';
 import { Particles, Shards, Rings, Beam, buildPlume, buildNinePlume, buildVent } from './fx.js';
 import { Reentry } from './reentry.js';
 import { Crew } from './crew.js';
@@ -57,7 +59,7 @@ scene.add(fill, fill.target, sun, sun.target, earthshine, earthshine.target);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .12; Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 620 });
 const shadows = o => o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
 const flash = new THREE.PointLight(0xfff0dc, 0, 420, 2); scene.add(flash);
-const M = makeMaterials(noise), { ship: shipMesh, skin, hull, muzzle, tail } = buildShip(M), DEF = buildTargets(M), MS = stationMaterials(M);
+const M = makeMaterials(noise), { ship: shipMesh, skin, hull, body: hullSkin, tiles: hullTiles, muzzle, tail } = buildShip(M), DEF = buildTargets(M), MS = stationMaterials(M);
 scene.add(shipMesh); shadows(shipMesh);
 const plume = buildPlume(noise); plume.group.position.copy(tail).z -= 1; shipMesh.add(plume.group);
 
@@ -115,7 +117,7 @@ const S = { mode: 'menu', t: 0 };
 const ship = { pos: V(), vel: V(), quat: new THREE.Quaternion(), w: V(), kick: 0 };
 let shots = [], best = store.get('wishes', 0);
 function reset() {
-  thing?.dispose(); thing = null; holeMesh.count = 0; frags.length = fragMesh.count = 0; jets.forEach(j => j.set(0, 0)); basisF.set(0, 0, -1); camera.up.set(0, 1, 0); entry.stop(); crew.clear(); nt.clear(); setLook(false); setRadar(false); Object.assign(look, { a: 0, b: 0, k: 0 }); beams.forEach(b => b.hide()); blasts.forEach(b => { b.m.visible = false; });
+  thing?.dispose(); thing = null; holeMesh.count = 0; frags.length = fragMesh.count = 0; jets.forEach(j => j.set(0, 0)); basisF.set(0, 0, -1); camera.up.set(0, 1, 0); entry.stop(); crew.clear(); nt.clear(); wreck.reset(); loose.clear(); plume.group.position.copy(tail).z -= 1; plume.group.quaternion.identity(); setLook(false); setRadar(false); Object.assign(look, { a: 0, b: 0, k: 0 }); beams.forEach(b => b.hide()); blasts.forEach(b => { b.m.visible = false; });
   shots = []; ship.pos.set(0, 0, 0); ship.vel.set(0, 0, 0); ship.w.set(0, 0, 0); ship.quat.copy(UPRIGHT); skin.rotation.z = ROLL;
   Object.assign(S, { mode: 'play', hull: 100, prop: 100, mag: TUNE.magazine, reload: 0, spin: 0, cool: 0, puffT: 0, aligned: 0, burn: 0, bomb: 0, live: null, inv: 0, slow: 0, deployed: 0, boosted: 0, bombs: 0, spentLinks: 0, spentSpicy: 0, landed: 0, cling: 0, shots: 0, views: 0, time: 0, over: 0 });
 }
@@ -123,6 +125,9 @@ function reset() {
 /* ---------- Free flight around one object ---------- */
 let thing = null, game = ''; const basisF = V(0, 0, -1), basisR = V(1, 0, 0), basisU = V(0, 1, 0), focus = V(), focusV = V(), hold = V();
 const vF = V(0, 0, -1), vR = V(1, 0, 0), vU = V(0, 1, 0), RET = V();
+const loose = new LooseTiles(scene);
+// Damage to your own ship: dents, a fold, splits that leak, and missing tiles.
+const wreck = new Hull(shipMesh, hullSkin, muzzle, hullTiles, { jets: Array.from({ length: 5 }, () => { const j = buildVent(noise); j.group.visible = false; shipMesh.add(j.group); return j; }), tile: (p, n, s) => loose.add(p, ship.vel, n, s) });
 const jets = Array.from({ length: 6 }, () => { const j = buildVent(noise); j.group.visible = false; scene.add(j.group); return j; });
 const holeMesh = new THREE.InstancedMesh((() => { const g = new THREE.CircleGeometry(1, 22), a = g.attributes.position; for (let i = 1; i < a.count; i++) { const k = i === a.count - 1 ? 1 : i, u = [.95, .84, 1.02, .8, .7, .82, 1.08, .92, .98, .76, .85][k % 11]; a.setXY(i, a.getX(i) * u, a.getY(i) * u); } return g; })(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 240); holeMesh.count = 0; holeMesh.frustumCulled = false; scene.add(holeMesh);
 const reskin = p => { const m = p.heat > .5 ? M.scorched : p.cold > 1 ? M.frost : null; if (m) p.node.children.forEach(c => { c.material = m; }); };
@@ -131,7 +136,7 @@ const gasBall = (at, v, r, k) => { for (let i = 0; i < k; i++) { tmp.randomDirec
 // What a hull sheds: its own skin and tiles, not satellite foil.
 const chips = p => !p.fine ? undefined : /^(Neu|Hun|Sat)/.test(p.name) ? ['#1c1d20', '#1c1d20', '#33363b', '#b9bcc0'] : /^Dragon/.test(p.name) ? ['#e8e8e6', '#e8e8e6', '#2a2b2e'] : /^Star/.test(p.name) ? ['#c3c7cc', '#17181a', '#17181a', '#8f959c'] : ['#dcdcd6', '#17181a', '#17181a', '#a9a698'];
 const effects = {
-  inside: [M.dark, M.silver, M.gold],
+  inside: [M.dark, M.silver, M.gold], tile: (p, n, s, v) => loose.add(p, v, n, s),
   // Metal giving way: it groans, sheds paint and frost, and gets a mention once it is properly out of shape.
   bend(p, part, rate, at) { if (rate > .02) audio.groan(clamp(rate * 2.5, .15, 1), p.k.thin ? 1.5 : p.mass > 8 ? .8 : 1.1); if (part > .3 && !p.told && !p.k.thin && p.mass > 2) { p.told = 1; say(p.name + ' is buckling'); } },
   tear(p, halves, at, v) {
@@ -216,8 +221,8 @@ function flyFree(mx, my, dt) {
   ship.vel.addScaledVector(push, TUNE.accel * dt);
   // With the stick released the flight computer matches speed with the object.
   tmp.copy(ship.vel).sub(focusV).multiplyScalar(Math.exp(-TUNE.drag * dt)); ship.vel.copy(focusV).add(tmp); ship.pos.addScaledVector(ship.vel, dt);
-  const pts = [-20, -10, 0, 10, 20].map(z => V(0, 0, z).applyQuaternion(ship.quat).add(ship.pos)), hit = thing.shipContact(pts, 4.7, ship, 160);
-  if (hit > 1.4 && S.inv <= 0) { const o = thing.bumped; shards.burst(o.at, focusV, 10, 18, .7); for (let i = 0; i < 16; i++) glow.emit(o.at.x, o.at.y, o.at.z, rnd(-26, 26) + focusV.x, rnd(-26, 26) + focusV.y, rnd(-26, 26) + focusV.z, rnd(.3, .9), rnd(.4, 1), 0, 4, 1.8, .6, 1); audio.impact(.8); hurt(o.loose ? clamp(hit * 1.7, 3, 34) : clamp(hit * 3.2, 6, 70)); say((o.loose ? 'Hit by debris: ' : 'You bumped the ') + o.p.name.replace(/^(?!S\d|P\d|Dragon|Shuttle|Kibo|Colum|Zar|Zv|Star|Quest|Dest)./, c => c.toLowerCase())); crew.scare(o.at, 22); }
+  const pts = [-20, -10, 0, 10, 20].map(z => wreck.warp(V(0, 0, z)).applyQuaternion(ship.quat).add(ship.pos)), hit = thing.shipContact(pts, 4.7, ship, 160);
+  if (hit > 1.4 && S.inv <= 0) { const o = thing.bumped; shards.burst(o.at, focusV, 10, 18, .7); for (let i = 0; i < 16; i++) glow.emit(o.at.x, o.at.y, o.at.z, rnd(-26, 26) + focusV.x, rnd(-26, 26) + focusV.y, rnd(-26, 26) + focusV.z, rnd(.3, .9), rnd(.4, 1), 0, 4, 1.8, .6, 1); audio.impact(.8); wreck.dent(o.at, clamp(hit * .07, .12, 1.3), clamp(1.8 + hit * .12, 2, 4.2), hit > 11); if (hit > 12) wreck.bend(V().copy(o.at).sub(ship.pos).applyQuaternion(q1.copy(ship.quat).invert()).setZ(0).normalize().multiplyScalar(-Math.min(.09, hit * .003))); hurt(o.loose ? clamp(hit * 1.7, 3, 34) : clamp(hit * 3.2, 6, 70)); say((o.loose ? 'Hit by debris: ' : 'You bumped the ') + o.p.name.replace(/^(?!S\d|P\d|Dragon|Shuttle|Kibo|Colum|Zar|Zv|Star|Quest|Dest)./, c => c.toLowerCase())); crew.scare(o.at, 22); }
   S.gap = Math.max(0, Math.min(...pts.map(p => thing.clearance(p))) - 4.7); S.hull = Math.min(100, S.hull + .7 * dt);
 }
 function aimFree(dt) {
@@ -320,12 +325,12 @@ function fragments(at, v, n, momentum, lo, hi) {
   let sum = 0; const list = []; for (let i = 0; i < n; i++) { const d = V().randomDirection(), q = Math.random(), sp = lo + (hi - lo) * q * q; sum += sp; list.push({ p: at.clone().addScaledVector(d, .8), v: d.multiplyScalar(sp).add(v), t: 0, s: rnd(.5, 1.5), hot: rnd(.5, 1) }); }
   const m = momentum / sum; for (const f of list) { f.m = m; frags.push(f); } while (frags.length > FN) frags.shift();
 }
-function gasOnShip(at, gas) { const r = tmp3.copy(ship.pos).sub(at), d = r.length(), J = gas * .5 * (1 - d / Math.sqrt(d * d + 230 / Math.PI)), dv = J / 160; ship.vel.addScaledVector(r.normalize(), dv); if (dv > .25) shake(Math.min(4, dv * 1.5)); if (dv > 1) hurt(Math.min(60, dv * 9)); }
+function gasOnShip(at, gas) { const r = tmp3.copy(ship.pos).sub(at), d = r.length(), J = gas * .5 * (1 - d / Math.sqrt(d * d + 230 / Math.PI)), dv = J / 160; ship.vel.addScaledVector(r.normalize(), dv); if (dv > .25) shake(Math.min(4, dv * 1.5)); if (dv > 1) { const n = V().copy(at).sub(ship.pos).normalize(), z = V(0, 0, clamp(V().copy(at).sub(ship.pos).dot(V(0, 0, 1).applyQuaternion(ship.quat)), -20, 20)).applyQuaternion(ship.quat).add(ship.pos); wreck.dent(z.addScaledVector(n, 4.5), Math.min(1.2, dv * .16), Math.min(5, 2 + dv * .4), dv > 5); } if (dv > 1) hurt(Math.min(60, dv * 9)); }
 function fragsStep(dt) {
   for (let i = frags.length - 1; i >= 0; i--) {
     const f = frags[i], to = tmp3.copy(f.p).addScaledVector(f.v, dt).clone(); f.t += dt; if (f.t > 1.6) { frags.splice(i, 1); continue; }
     if (S.mode === 'play') { const a = V().copy(f.p).sub(ship.pos).applyQuaternion(q1.copy(ship.quat).invert()), b = V().copy(to).sub(ship.pos).applyQuaternion(q1); let hit = false; for (let k = 0; k <= 4 && !hit; k++) { const l = tmp.copy(a).lerp(b, k / 4); hit = Math.abs(l.z) < 26 && Math.hypot(l.x, l.y) < 4.6; if (hit) f.p.copy(f.p).lerp(to, k / 4); }
-      if (hit) { shards.burst(f.p, ship.vel, 4, 26, .5); glow.emit(f.p.x, f.p.y, f.p.z, ship.vel.x, ship.vel.y, ship.vel.z, .08, 5, 3, 4, 3, 2, 1); audio.impact(.45); if (S.inv > 0) S.hull = Math.max(1, S.hull - 3); else hurt(6); frags.splice(i, 1); continue; } }
+      if (hit) { wreck.dent(f.p, .14, 1.3); shards.burst(f.p, ship.vel, 4, 26, .5); glow.emit(f.p.x, f.p.y, f.p.z, ship.vel.x, ship.vel.y, ship.vel.z, .08, 5, 3, 4, 3, 2, 1); audio.impact(.45); if (S.inv > 0) S.hull = Math.max(1, S.hull - 3); else hurt(6); frags.splice(i, 1); continue; } }
     crew.hit(f.p, to, f.v, 1.1); const h = thing.ray(f.p, to); if (!h) { f.p.copy(to); continue; }
     const vb = thing.velAt(h.body, h.at).clone(), rl = V().copy(f.v).sub(vb), thin = h.part.k.thin; thing.strike(h, rl.clone().multiplyScalar(f.m * (thin ? .25 : 1)), thin ? 11 : 26, { hole: .7 });
     glow.emit(h.at.x, h.at.y, h.at.z, vb.x, vb.y, vb.z, .07, 4.5, 2, 4.5, 3.8, 2.8, 1); shards.burst(h.at, tmp2.copy(vb).addScaledVector(rl, thin ? .12 : -.05).clone(), 2, 22, .55);
@@ -518,9 +523,9 @@ function boomFx(p, s, v) {
   for (let i = 0; i < 14; i++) { tmp.randomDirection().multiplyScalar(rnd(25, 110)); glow.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.4, 1.3), rnd(.8, 1.9), -.5, 3, 1.7, .7, 1, .6); }
   for (let i = 0; i < 3; i++) { tmp.randomDirection().multiplyScalar(s * .5); smoke.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.7, 1.5), s * .5, s * 1.3, .2, .19, .2, .38, 1); }
 }
-function hurt(d) {
+function hurt(d, quiet) {
   if (S.inv > 0 || S.mode !== 'play') return; S.hull -= d; S.inv = TUNE.hurtShield; audio.hurt(); shake(2.6); $('hit').classList.remove('on'); void $('hit').offsetWidth; $('hit').classList.add('on'); navigator.vibrate?.([60, 30, 60]);
-  shards.burst(ship.pos, V(0, 0, 20), 10, 45, .8); boomFx(ship.pos, 10, V());
+  if (!quiet) { shards.burst(ship.pos, V(0, 0, 20), 10, 45, .8); boomFx(ship.pos, 10, V()); }
   if (S.hull <= 0) { S.hull = 0; shipMesh.visible = false; for (let i = 0; i < 6; i++) boomFx(tmp2.copy(ship.pos).add(V(rnd(-8, 8), rnd(-8, 8), rnd(-22, 22))).clone(), 30, V()); shards.burst(ship.pos, V(), 110, 90, 2.4); rings.fire(ship.pos, 150, 0xffb070, 3); audio.boom(2.6); audio.engine(0); flash.position.copy(ship.pos); flash.intensity = 120000; S.slow = 1.6; finish(false); }
 }
 let shk = 0; const shake = a => { shk = Math.min(5, shk + a * calm); };
@@ -536,8 +541,11 @@ const crew = new Crew(scene, M, {
 
 /* ---------- Neutron ---------- */
 const nt = new Neutron(scene, { ...M, ...MS }, buildNinePlume(noise), {
-  say: t => say(t), clank() { audio.clank(); }, shake: a => shake(a), hurt: d => hurt(d), creak() { audio.groan(.5, 1.2); }, warn() { audio.alarm(); navigator.vibrate?.([30, 40, 30]); },
-  chomp() { audio.impact(1); audio.clank(); audio.groan(1, .8); shake(3); navigator.vibrate?.([70, 30, 70]); },
+  say: t => say(t), clank() { audio.clank(); }, shake: a => shake(a), hurt: (d, quiet) => hurt(d, quiet), creak() { audio.groan(.5, 1.2); }, warn() { audio.alarm(); navigator.vibrate?.([30, 40, 30]); },
+  chomp(n, side) { audio.impact(1); audio.clank(); audio.groan(1, .8); shake(3); navigator.vibrate?.([70, 30, 70]); shipMesh.position.copy(ship.pos); shipMesh.quaternion.copy(ship.quat); const l = wreck.leaks.length; wreck.chomp(n, side, nt.frames()); if (wreck.leaks.length > l && !l) { say('Your hull is split and leaking'); audio.gasp(); } },
+  press(jaws, dt) { shipMesh.position.copy(ship.pos); shipMesh.quaternion.copy(ship.quat); const o = wreck.press(jaws, dt); for (const p of o.at) { shipMesh.localToWorld(p); for (let i = 0; i < 3; i++) { tmp.randomDirection().multiplyScalar(rnd(3, 18)); glow.emit(p.x, p.y, p.z, tmp.x + ship.vel.x, tmp.y + ship.vel.y, tmp.z + ship.vel.z, rnd(.2, .7), rnd(.2, .5), 0, 4, 2.2, .8, 1); } } },
+  warp: v => wreck.warp(v), nibble: p => wreck.nibble(p),
+  rake(side) { audio.scrape(1); audio.rip(1); audio.impact(1); shake(3); wreck.rake(side); },
   puff(p, d, v) { for (let i = 0; i < 6; i++) { const s = rnd(10, 26); smoke.emit(p.x, p.y, p.z, d.x * s + v.x + rnd(-2, 2), d.y * s + v.y + rnd(-2, 2), d.z * s + v.z + rnd(-2, 2), rnd(.3, .7), .5, 5, .95, .97, 1, .3); } },
   pop(p, v) { audio.puff(); for (let i = 0; i < 8; i++) { tmp.randomDirection().multiplyScalar(rnd(1, 7)); ice.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.6, 1.6), rnd(.15, .4), 0, 1.4, 1.6, 1.9, 1); } },
   spark(p, v) { tmp.randomDirection().multiplyScalar(rnd(6, 24)); glow.emit(p.x, p.y, p.z, tmp.x + v.x, tmp.y + v.y, tmp.z + v.z, rnd(.2, .6), rnd(.3, .7), -.3, 3.4, 1.9, .7, 1, .5); },
@@ -613,7 +621,8 @@ function step(dt) {
   if (S.reload > 0) { if ((S.reload -= dt) <= 0) { S.mag = TUNE.magazine; audio.clank(); } }
   else if (input.fire && S.aligned > .94) { S.spin = Math.min(1, S.spin + dt / TUNE.spinUp); let n = 0; while (S.cool <= 0 && n++ < 3 && S.mag > 0) { shoot(); S.mag--; S.cool = Math.max(S.cool, -.05) + 1 / (TUNE.rateStart + (TUNE.rateMax - TUNE.rateStart) * S.spin); } if (S.mag <= 0) { S.reload = TUNE.reload; audio.clank(); } }
   if (!input.fire) S.spin = Math.max(0, S.spin - dt * 2);
-  shotsFree(dt); fragsStep(dt); thing.step(dt); nt.right = vR; nt.step(dt, ship, S); crew.step(dt, ship, focusV);
+  shotsFree(dt); fragsStep(dt); thing.step(dt); nt.right = vR; nt.step(dt, ship, S); crew.step(dt, ship, focusV); wreck.step(dt, ship);
+  if (wreck.moving) { plume.group.position.copy(wreck.warp(tail.clone().add(V(0, 0, -1)))); plume.group.quaternion.setFromUnitVectors(zAxis, wreck.turn(V(0, 0, 1), 26)); }
 }
 
 /* ---------- Drawing ---------- */
@@ -640,7 +649,7 @@ function visuals(dt, raw) {
   world.update(dt); relight(); S.t += dt;
   shipMesh.position.copy(ship.pos); shipMesh.quaternion.copy(ship.quat);
   plume.set(S.burn || 0, S.t);
-  blastsStep(dt); glow.update(dt); smoke.update(dt); ice.update(dt); shards.update(dt); rings.update(dt); flash.intensity *= Math.exp(-15 * raw);
+  blastsStep(dt); glow.update(dt); smoke.update(dt); ice.update(dt); shards.update(dt); loose.update(dt); rings.update(dt); flash.intensity *= Math.exp(-15 * raw);
   if (dust.visible) { for (let i = 0; i < DN; i++) { const p = dustP[i]; p.z += (330 + (i % 5) * 60) * dt; if (p.z > 100) { p.set(rnd(-170, 170), rnd(-110, 130), -600); } dust.setMatrixAt(i, m4.makeTranslation(p.x, p.y, p.z)); } dust.instanceMatrix.needsUpdate = true; }
   slBody.count = slPanel.count = slStreak.count = shots.length;
   shots.forEach((s, i) => {
@@ -723,5 +732,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pau
 
 world.clouds(opts.clouds === 'on'); menuSky(); setGame(''); $('best').textContent = best ? 'Best ' + NF.format(best) + ' wishes' : '';
 plume.group.visible = true; renderer.compile(scene, camera); $('loading').hidden = true; show('menu');
-window.game = { nt, look, frags,  crew, world, composer, renderer, scene, S, camera, ship, input, TUNE, advance, render, launchFree, launchEntry, opts, aim, entry, get thing() { return thing; }, get shots() { return shots; }, get level() { return level; } };
+window.game = { wreck, hullTiles, THREE, raw: () => composer.render(), nt, look, frags,  crew, world, composer, renderer, scene, S, camera, ship, input, TUNE, advance, render, launchFree, launchEntry, opts, aim, entry, get thing() { return thing; }, get shots() { return shots; }, get level() { return level; } };
 requestAnimationFrame(frame);

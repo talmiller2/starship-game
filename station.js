@@ -157,11 +157,18 @@ export class Structure {
     for (const j of p.joints) j.hp -= l * .22; p.weak = h.local.clone();
     const way = into ? into.clone().applyQuaternion(iq.copy(b.q).invert()).applyQuaternion(iq.copy(p.Q).invert()).normalize() : h.nl.clone().negate();
     const cut = (p.fine || p.cyl) && !p.k.thin && gougeMesh(p, h.local.clone().sub(p.c), way, Math.max(wide, hole * 1.9), hole * rnd(.8, 1.1)); if (cut && p.flex) p.redraw = true;
-    if (dent) this.dent(p, h.local, way, wide, dent);
+    if (dent) this.dent(p, h.local, way, wide, dent); if (dent || hole) this.flake(p, h.local, 1.1 + dent * 1.1);
     if (dent || hole) { if (this.wounds.length > 90) this.wounds.shift(); this.wounds.push({ p, l: h.local.clone(), n: h.nl.clone(), t: this.t }); }
     this.damage(p, dmg * (p.fine ? 1.5 : 1));
     if (hole && !cut && (p.k.thin || p.cyl)) { if (this.holes.length > 220) this.holes.shift(); this.holes.push({ p, l: h.local.clone().addScaledVector(h.nl, .06 - dent * .9), n: h.nl.clone(), s: hole * (p.k.thin ? rnd(.8, 1.3) : rnd(.5, .95)), a: rnd(0, 6), t: this.t - (p.k.thin ? 9 : 0) }); }
     if (hole && p.air > .05 && p.alive && this.leaks.filter(o => o.p === p).length < 3) this.leaks.push({ p, l: h.local.clone(), n: h.nl.clone().add(V().randomDirection().multiplyScalar(.35)).normalize(), k: rnd(.7, 1.2) });
+  }
+  // Heat tiles knocked off a Starship's hull around a place on it, baring the steel.
+  flake(p, l, R, share = .9) {
+    let best = 1e9, u = 0, v = 0, T = null; const x = l.x - p.c.x, y = l.y - p.c.y, z = l.z - p.c.z;
+    for (const m of p.node.children) { const t = m.material.userData.tiles; if (!t) continue; const g = m.geometry, q = g.userData.p || g.attributes.position.array, uv = g.attributes.uv.array; for (let i = 0; i < q.length; i += 3) { const d = (q[i] - x) ** 2 + (q[i + 1] - y) ** 2 + (q[i + 2] - z) ** 2; if (d < best) { best = d; T = t; u = uv[i / 3 * 2]; v = uv[i / 3 * 2 + 1]; } } }
+    if (!T || best > 9) return; const at = this.on(p, l), out = at.clone().sub(this.mid(p)), ax = V(); ax[p.ax] = 1; this.face(p, ax, null, ax); out.addScaledVector(ax, -out.dot(ax)).normalize(); const side = V().crossVectors(ax, out), vel = this.velAt(p.body, at); let n = 0;
+    T.strip(u, v, R, share, (dx, dy) => { if (n++ < 24) this.fx.tile(V().copy(at).addScaledVector(side, dx).addScaledVector(ax, dy), out, 9, vel); });
   }
   // Everywhere that has been hit, for the repair crew to work through.
   // A patch closes the holes and leaks around it and gives the part and its joints back some strength, but bent metal stays bent.
@@ -178,6 +185,7 @@ export class Structure {
   // A blast close to a hull blows in the side that faces it.
   rupture(p, at, size) {
     const o = this.unbend(p, this.toLocal(p.body, at), V()), q = V(); for (const x of AX) q[x] = Math.max(p.c[x] - p.h[x] * .6, Math.min(p.c[x] + p.h[x] * .6, o[x])); q.lerp(p.c, .3); const d = V().copy(q).sub(o), r = meshRay(p, o.clone().sub(p.c), d, 2);
+    if (r) this.flake(p, V().copy(o).addScaledVector(d, r.t), size * 2.2, .8);
     if (r && gougeMesh(p, o.sub(p.c).addScaledVector(d, r.t), d.normalize(), size * 1.9, size) && p.flex) p.redraw = true;
   }
   damage(p, d) { if (!p.alive) return; p.hp -= d * (p.cold > 1 ? 2 : 1); if (p.hp <= 0) this.kill(p); }
@@ -296,7 +304,7 @@ export class Structure {
         if (O.distanceTo(p.C) > p.r + r + .5) continue; this.unbend(p, O, l);
         const q = V(Math.min(Math.max(l.x, p.c.x - p.h.x), p.c.x + p.h.x), Math.min(Math.max(l.y, p.c.y - p.h.y), p.c.y + p.h.y), Math.min(Math.max(l.z, p.c.z - p.h.z), p.c.z + p.h.z)); n.copy(l).sub(q); const d = n.length(); if (d > r) continue;
         if (d < 1e-4) n.copy(l).sub(p.c); n.normalize().applyQuaternion(p.Q).applyQuaternion(b.q); const at = this.toWorld(b, V().copy(q).sub(p.c).applyQuaternion(p.Q).add(p.C)), vn = V().copy(ship.vel).sub(this.velAt(b, at)).dot(n); ship.pos.addScaledVector(n, (r - d) * .5); if (vn >= 0) continue;
-        const j = -1.2 * vn / (1 / mass + 1 / b.m); ship.vel.addScaledVector(n, j / mass); const F = n.clone().multiplyScalar(-j); this.impulse(b, at, F); this.shove(p, at, F, .15); if (vn < -2.5) this.dent(p, q, V().copy(l).sub(q).normalize().negate(), 4, Math.min(.35, -vn * .02)); for (const o of p.joints) o.hp -= j * .03; this.damage(p, -vn * .8); if (-vn > worst) { worst = -vn; this.bumped = { p, at, loose: b !== this.main(b.obj) }; } if (vn < -2) this.fx.bump(at, b.v.clone(), -vn);
+        const j = -1.2 * vn / (1 / mass + 1 / b.m); ship.vel.addScaledVector(n, j / mass); const F = n.clone().multiplyScalar(-j); this.impulse(b, at, F); this.shove(p, at, F, .15); if (vn < -2.5) { this.flake(p, q, Math.min(2.5, -vn * .15)); this.dent(p, q, V().copy(l).sub(q).normalize().negate(), 4, Math.min(.35, -vn * .02)); } for (const o of p.joints) o.hp -= j * .03; this.damage(p, -vn * .8); if (-vn > worst) { worst = -vn; this.bumped = { p, at, loose: b !== this.main(b.obj) }; } if (vn < -2) this.fx.bump(at, b.v.clone(), -vn);
       }
     } return worst;
   }

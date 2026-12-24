@@ -65,13 +65,14 @@ function wounded(m) {
   if (m.material.userData.wound) return m.material; const p = m.geometry.attributes.position, n = m.geometry.attributes.normal; let sum = 0, all = 0;
   for (let i = 0; i < p.count; i += 1 + (p.count >> 9)) { const d = p.getX(i) * n.getX(i) + p.getY(i) * n.getY(i) + p.getZ(i) * n.getZ(i); sum += d; all += Math.abs(d); }
   const way = m.material.userData.inner || Math.abs(sum) < all * .7 ? 0 : Math.sign(sum), key = m.material.uuid + way; let c = wounds.get(key); if (c) return c;
-  c = m.material.clone(); c.side = THREE.DoubleSide; c.vertexColors = true; c.userData = { wound: true };
-  if (way) { c.onBeforeCompile = s => {
+  const m0 = m.material.userData.tiles && m.material; c = m.material.clone(); c.side = THREE.DoubleSide; c.vertexColors = true; c.userData = { wound: true, tiles: m.material.userData.tiles };
+  if (way || m.material.userData.tiles) c.onBeforeCompile = s => {
+    if (m0) m0.onBeforeCompile(s); if (!way) return;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
       .replace('#include <color_fragment>', `#include <color_fragment>\nbool inHull = gl_FrontFacing != ${way > 0}; if (inHull) { float rib = smoothstep(.36, .44, abs(fract(vRest.y * .55) - .5)) + .6 * smoothstep(.42, .47, abs(fract(atan(vRest.z, vRest.x) * 3.2) - .5)); diffuseColor.rgb = mix(vec3(.035, .036, .04), vec3(.2, .19, .17), min(rib, 1.)); }`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (inHull) { metalnessFactor = .2; roughnessFactor = .8; }');
-  }; c.customProgramCacheKey = () => 'wound' + way; }
+  }; c.customProgramCacheKey = () => 'wound' + way + (m0 ? 'tiles' : '');
   wounds.set(key, c); return c;
 }
 // Tear a hole through the skin around `at`. The metal nearby is cut into small pieces first so that it can crumple, the middle is

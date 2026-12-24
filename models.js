@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { shuttle } from './shuttle.js';
 import { neutronParts } from './neutron.js';
+import { Tiles, GRID } from './tiles.js';
 import { profile, skinPiece, fittings, engines, tiled, SLOT, SLOT_HALF } from './starship.js';
 
 const canvasTex = (w, h, draw, srgb = true) => {
@@ -112,7 +113,7 @@ export function buildShip(M) {
   for (let t = -70; t <= 70; t += 5) { g.fillStyle = 'rgba(16,17,20,.75)'; g.fillRect(XX(t) - 5, YY(6.6), 10, 90); }
   for (const e of [-1, 1]) { g.fillStyle = 'rgba(18,19,22,.9)'; for (const y of SLOT) g.fillRect(e < 0 ? W2 * (1 - SLOT_HALF / 360) : 0, YY(y) - 2, W2 * SLOT_HALF / 360, 5); }
   // Heat shield: ceramic hexagons, each set at a very slightly different angle.
-  const nc = normalFrom(hc, 2.6), ng = nc.getContext('2d'), hs = 10.4, sy = (H2 / L) / (W2 / (2 * Math.PI * RAD)), dx = hs * 1.732, dy = hs * 1.5 * sy;
+  const nc = normalFrom(hc, 2.6), ng = nc.getContext('2d'), hs = 10.4, sy = (H2 / L) / (W2 / (2 * Math.PI * RAD)), dx = GRID.DX, dy = GRID.DY;
   const hex = (c, x, y, sx, sz, k) => { c.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i + Math.PI / 6; c.lineTo(x + Math.cos(a) * sx * k, y + Math.sin(a) * sz * k); } c.closePath(); c.fill(); };
   // Tiles run well past the flaps on the barrel, further round on the nose, and right over the tip. Two pairs of test patches sit on the steel.
   const covered = (t, y) => { const w = Math.abs(180 - t); return w < tiled(y) || (y > 27.2 && y < 29.7 && Math.abs(w - 142) < 14.6) || (y > 11.7 && y < 14.8 && Math.abs(w - 142) < 19) || (y < 16.8 && w < 112) || (y > 42 && y < 49.4 && w < 131); };
@@ -129,12 +130,12 @@ export function buildShip(M) {
 
   // Flaps, hinge covers and catch pins wear the same tiles.
   const [tc, tg] = paper(512, 512); tg.fillStyle = '#050506'; tg.fillRect(0, 0, 512, 512); hexes(tg, 0, 512, 512, 512 / 28 / 1.732 , c => { const v = rnd(24, 40) | 0; c.fillStyle = `rgb(${v},${v},${v + 1})`; c.fill(); });
-  M.shipSkin = hullMat; M.shipTile = std({ map: texOf(tc, 1), metalness: 0, roughness: .5, side: THREE.DoubleSide }); M.shipBronze = std({ color: 0x9c7447, metalness: 1, roughness: .38 }); M.shipSteel = std({ color: 0xc3c7cc, metalness: 1, roughness: .42, bumpMap: M.steel.bumpMap, bumpScale: .3 });
+  M.shipSkin = hullMat; M.shipCovered = covered; const tiles = new Tiles(hullMat, covered); M.shipTile = std({ map: texOf(tc, 1), metalness: 0, roughness: .5, side: THREE.DoubleSide }); M.shipBronze = std({ color: 0x9c7447, metalness: 1, roughness: .38 }); M.shipSteel = std({ color: 0xc3c7cc, metalness: 1, roughness: .42, bumpMap: M.steel.bumpMap, bumpScale: .3 });
   M.shipMats = { steel: M.shipSteel, tile: M.shipTile, silver: M.silver, dark: M.dark, bronze: M.shipBronze, bell: M.bell };
   const ship = new THREE.Group(), skin = new THREE.Group(); ship.add(skin); const lay = g => g.translate(0, -L / 2, 0).rotateX(-Math.PI / 2), add = (geo, mat, to = skin) => { const m = new THREE.Mesh(geo, mat); to.add(m); return m; };
   const hull = lay(skinPiece(0, 52.05)), [s0, s1] = SLOT, H = SLOT_HALF;
   // The hull really is cut open along the slot, so you can see into the bay.
-  add(mergeAll([skinPiece(0, s0), skinPiece(s1, 52.05), skinPiece(s0, s1, H, 360 - H)].map(lay)), hullMat);
+  const body = add(mergeAll([skinPiece(0, s0), skinPiece(s1, 52.05), skinPiece(s0, s1, H, 360 - H)].map(lay)), tiles.skin);
   const byMat = {}; for (const [m, geo] of [...fittings(), ...engines()]) (byMat[m] ??= []).push(lay(geo)); for (const m in byMat) add(mergeAll(byMat[m]), M.shipMats[m]);
   add(new THREE.CylinderGeometry(4.42, 4.42, 3.3, 48, 1, true).rotateX(Math.PI / 2).translate(0, 0, L / 2 - 1.65), std({ color: 0x50555c, metalness: .8, roughness: .5, side: THREE.BackSide }));
   // Inside the payload bay: floor, ceiling, a lit back wall and the next few Starlinks waiting in the rack.
@@ -142,7 +143,7 @@ export function buildShip(M) {
   add(mergeAll([deck(mid - half), deck(mid + half)]), liner); add(new THREE.CylinderGeometry(2.4, 2.4, half * 2, 30, 1, true, -1.15, 2.3).rotateX(-Math.PI / 2).translate(0, 0, mid), M.black);
   const arc = z => new THREE.TorusGeometry(RAD - .12, .035, 6, 40, 2 * H * Math.PI / 180).rotateZ(Math.PI / 2 - H * Math.PI / 180).translate(0, 0, z); add(mergeAll([arc(mid - half + .06), arc(mid + half - .06)]), M.lamp);
   add(mergeAll([-.16, .16].map(o => G.box(6.4, 1.3, .2, 0, 2.4, mid + o))), M.sat);
-  return { ship, skin, hull, muzzle: new THREE.Vector3(0, 4.3, mid), tail: new THREE.Vector3(0, 0, 26) };
+  return { ship, skin, hull, body, tiles, muzzle: new THREE.Vector3(0, 4.3, mid), tail: new THREE.Vector3(0, 0, 26) };
 }
 
 export function starlinkGeometry() {
@@ -288,11 +289,11 @@ function visitors(M, add, mod, Y) {
     add('Inflatable habitat', 'module', 8, [[M.cloth, new THREE.LatheGeometry(p.map(q => new THREE.Vector2(...q)), 44).rotateZ(Math.PI / 2).translate(x0, Y, -4.2)], [M.bar, G.cyl(1.25, .7, 'x', x0 - .1, Y, -4.2, 1.25, 26), G.cyl(1, .3, 'x', x0 - 10, Y, -4.2, 1, 24)]], { solo: 'Tranquility node', cyl: { ax: 'x', r: 3 } }); }
   shuttle(M, add, Y);
   // A second Starship standing on its nose above Zarya: the same V3 as yours, cut into sections that can part.
-  { const z = -13.3, foot = Y + 4.3, at = g => g.rotateX(Math.PI).rotateY(3.6).translate(0, foot + 52, z), cyl = { ax: 'y', r: 4.5 }, all = [...fittings(), ...engines()], done = new Set();
+  { const z = -13.3, foot = Y + 4.3, at = g => g.rotateX(Math.PI).rotateY(3.6).translate(0, foot + 52, z), cyl = { ax: 'y', r: 4.5 }, all = [...fittings(), ...engines()], done = new Set(), skin = new Tiles(M.shipSkin, M.shipCovered).skin;
     add('Docking mast', 'truss', 3, [[M.bar, G.cyl(.9, 3.2, 'y', 0, Y + 3.2, z, .9, 20)], [M.gold, G.cyl(1.25, .8, 'y', 0, Y + 4.3, z, 1.25, 24)]], { solo: 'Zarya module' });
     const flaps = {}, sect = (name, kind, mass, a, b, solo, extra = []) => {
       const m = {}; for (const f of all) if (!done.has(f) && f[2] >= a && f[2] < b) { done.add(f); const g = f[1]; g.computeBoundingBox(); const bb = g.boundingBox, w = Math.max(bb.max.x, -bb.min.x); (w > 7 ? ((flaps[name] ??= {})[bb.max.x > 7 ? 1 : -1] ??= []) : (m[f[0]] ??= [])).push(w > 7 ? [M.shipMats[f[0]], at(g)] : at(g)); }
-      add(name, kind, mass, [[M.shipSkin, at(skinPiece(a, Math.min(b, 51.6)))], ...Object.entries(m).map(([k, g]) => [M.shipMats[k], ...g]), ...extra], { solo, cyl });
+      add(name, kind, mass, [[skin, at(skinPiece(a, Math.min(b, 51.6)))], ...Object.entries(m).map(([k, g]) => [M.shipMats[k], ...g]), ...extra], { solo, cyl });
       for (const p of Object.values(flaps[name] || {})) add('Starship flap', 'fin', 3, p, { solo: name });
     };
     sect('Starship cabin', 'module', 22, 34, 52, 'Docking mast', [[M.bar, at(G.cyl(1.5, 1.4, 'y', 0, 51, 0, 1.5, 24))]]);

@@ -7,10 +7,13 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a, b) => a
 export const TALL = 42.8, JAW = 35.8, PESTS = 10;
 const Y = V(0, 1, 0), Z = V(0, 0, 1), HINGE = 2.68, GAPE = 1.16;
 // Hunting: where in the mouth a hull ends up, how far the jaws close around it, how many chomps in one bite and what each costs.
-const MOUTH = JAW + 5, SHUT = .34, CHOMPS = 4, CHOMP = 1.15, BITE = 8, HUNT = ['hunt', 'lunge', 'bite', 'back'];
+const MOUTH = JAW + 7.5, CHOMPS = 4, CHOMP = 1.15, BITE = 8, CRUSH = [.6, .53, .47, .41], HUNT = ['hunt', 'lunge', 'bite', 'back'];
+
+// The setting of the jaws that opens them by a given angle.
+const gapeFor = a => { let lo = 0, hi = 1; for (let i = 0; i < 18; i++) { const g = (lo + hi) / 2; if (g * g * (3 - 2 * g) * GAPE < a) lo = g; else hi = g; } return lo; };
 
 // Wide base, long taper, straight upper body, pointed nose.
-function radius(y) {
+export function radius(y) {
   if (y < 2.5) return 3.5; if (y < 26) { const t = (y - 2.5) / 23.5; return 3.5 - .75 * (t * .7 + .3 * t * t * (3 - 2 * t)); } if (y < JAW) return 2.75;
   const t = (y - JAW) / (TALL - JAW); return 2.75 * Math.pow(Math.max(0, 1 - t ** 2.3), .8);
 }
@@ -134,16 +137,19 @@ export class Neutron {
       this.gape += clamp((d < 60 ? .95 : 0) - this.gape, -dt / 3, dt / 3); if ((d < 9 || (a > 7 && b.pos.distanceTo(T) < 85)) && nose.dot(want) > .93 && this.gape > .9) { this.go('lunge'); this.fx.say(this.bites ? 'Neutron is coming back for another bite' : 'Neutron is trying to eat you! Boost away, or shoot its jaws'); this.fx.warn(); }
     } else if (this.phase === 'lunge') {
       e.copy(T).sub(mouth); const d = e.length(); side.copy(b.pos).sub(T); side.addScaledVector(hull, -side.dot(hull)).normalize(); want.copy(side).negate(); v.copy(e).setLength(Math.min(19, 3 + d * 1.4)).add(ship.vel.clone().clampLength(0, 34)); burn = d > 12 ? 1 : 0; this.turn = 1.3; this.gape = Math.min(1, this.gape + dt);
-      if (d < 2.6 && nose.dot(want) > .85) { this.go('bite'); this.chomps = 0; this.tear = 0; this.bites++; this.fx.say('Neutron has you in its mouth! Boost to tear loose'); } else if (a > 7 || d > 75) { this.fx.say('Neutron missed'); this.go('back'); }
+      if (d < 2.6 && nose.dot(want) > .85) { this.go('bite'); this.chomps = 0; this.tear = 0; this.bites++; this.grip = V().copy(side).applyQuaternion(ship.quat.clone().invert()); this.fx.say('Neutron has you in its mouth! Boost to tear loose'); } else if (a > 7 || d > 75) { this.fx.say('Neutron missed'); this.go('back'); }
     } else if (this.phase === 'bite') {
-      side.copy(b.pos).sub(T); side.addScaledVector(hull, -side.dot(hull)).normalize(); want.copy(side).negate(); e.copy(T).sub(mouth); v.copy(ship.vel).addScaledVector(e, 5); this.turn = 2.4;
-      const c = a % CHOMP / CHOMP, was = this.chomps, n = Math.floor(a / CHOMP + .62); this.gape = c < .38 ? SHUT + (1 - SHUT) * (1 - (c / .38) ** 3) * (a < CHOMP ? 1 : .55) : c < .55 ? SHUT : SHUT + (1 - SHUT) * .55 * ((c - .55) / .45) ** 2;
-      if (n > was) { this.chomps = n; S.inv = 0; this.fx.hurt(BITE * this.teeth() / 2); this.fx.chomp(); ship.vel.addScaledVector(side, rnd(3, 6)).add(V().randomDirection().multiplyScalar(2)); for (const m of [1, -1]) { const at = this.thing.toWorld(b, V(m * 4.3, MOUTH + 1, 0).add(this.foot)); for (let i = 0; i < 12; i++) this.fx.spark(at, ship.vel); } }
+      side.copy(b.pos).sub(T); side.addScaledVector(hull, -side.dot(hull)).normalize(); want.copy(side).negate(); e.copy(T).sub(mouth); v.copy(ship.vel);
+      const c = a % CHOMP / CHOMP, was = this.chomps, n = Math.floor(a / CHOMP + .62); const k = Math.min(CHOMPS - 1, Math.floor(a / CHOMP)), shut = CRUSH[k] - .05 * (this.bites - 1), wide = k ? .86 : GAPE;
+      // Swing shut until the teeth meet the hull, crush it, hold and shake, then let go for the next one.
+      this.gape = gapeFor(c < .22 ? wide + (.76 - wide) * (c / .22) ** 2 : c < .38 ? .76 + (shut - .76) * Math.sin((c - .22) / .16 * Math.PI / 2) : c < .72 ? shut : shut + (.86 - shut) * ((c - .72) / .28) ** 2);
+      this.wrench = c > .4 && c < .8 ? Math.sin((c - .4) * 40) * .07 * (1 - (c - .4) / .4) : 0; if (this.wrench) ship.w.addScaledVector(hull, this.wrench * 14 * dt);
+      if (n > was) { this.chomps = n; S.inv = 0; this.fx.hurt(BITE * this.teeth() / 2, true); this.fx.chomp(n, side); ship.vel.addScaledVector(side, rnd(3, 6)).add(V().randomDirection().multiplyScalar(2)); }
       this.tear = S.burn > .55 ? this.tear + dt : 0;
-      if (this.tear > .55) { this.torn++; this.fx.say('You tore loose, and it hurt'); this.fx.chomp(); for (const { j } of this.jaws) j.hp -= j.max * .3; this.go('back'); }
-      else if (this.chomps >= CHOMPS || e.length() > 9) this.go('back');
+      if (this.tear > .55) { this.torn++; this.fx.say('You tore loose, and it hurt'); this.fx.rake(side); for (const { j } of this.jaws) j.hp -= j.max * .3; this.go('back'); }
+      else if (this.chomps >= CHOMPS || (a > .5 && e.length() > 9)) this.go('back');
     } else {
-      side.copy(b.pos).sub(T).normalize(); const d = b.pos.distanceTo(T); v.copy(ship.vel).multiplyScalar(d < 60 ? 1 : .3).addScaledVector(side, clamp((105 - d) * .5, 0, 16)); want.copy(side).negate(); if (a > 1.2) this.gape = Math.max(0, this.gape - dt / 3); this.way = null;
+      side.copy(b.pos).sub(T).normalize(); const d = b.pos.distanceTo(T); v.copy(ship.vel).multiplyScalar(d < 60 ? 1 : .3).addScaledVector(side, clamp((105 - d) * .5, 0, 16)); want.copy(side).negate(); if (a < .5) v.copy(ship.vel); if (a < 1.2) this.gape = Math.min(1, this.gape + dt * 1.8); else this.gape = Math.max(0, this.gape - dt / 3); this.way = null;
       if (Math.random() < dt * 12) { const s = V().randomDirection().cross(nose).normalize(); this.fx.puff(V().copy(nose).multiplyScalar(15).add(b.pos).addScaledVector(s, 3), s.multiplyScalar(.5).add(nose).normalize(), b.v); }
       if (a > 9 && this.teeth() && S.mode === 'play') this.go('hunt');
     }
@@ -177,8 +183,18 @@ export class Neutron {
     if (quick && nose.dot(want) > .5) { const z = V().copy(Z).applyQuaternion(b.q), r = V().copy(this.roll).addScaledVector(nose, -this.roll.dot(nose)); if (r.lengthSq() > .1) { r.normalize(); if (z.dot(r) < 0) r.negate(); ax.addScaledVector(nose, clamp(V().crossVectors(z, r).dot(nose) * 1.8, -.9, .9)); } }  // jaws to either side of the hull
     b.w.lerp(ax, damp(quick ? 4 : 2.2, dt)); this.thing.setL(b);
     if (this.gape !== this.shown) { this.shown = this.gape; const g = this.gape * this.gape * (3 - 2 * this.gape) * GAPE; for (const { p, j } of this.jaws) if (p.alive && j.hp > 0 && p.body === b) { j.flex.th.set(0, 0, -p.jaw * g * (j.b === p ? 1 : -1)); j.flex.tp.copy(j.flex.th); j.flex.tv.set(0, 0, 0); b.moved = true; } }
+    if (this.phase === 'bite') this.clamp(b, ship, dt);
     const G = this.plume.group; G.visible = burn > 0; if (burn) { const d = nose.clone().negate(); this.thing.on(this.tail, V().copy(this.foot), G.position); G.quaternion.setFromUnitVectors(Z, d); this.plume.set(burn, this.t); }
   }
+  // Teeth in: rocket and ship now move as one piece, and whatever the jaws have reached is pushed in by them.
+  clamp(b, ship, dt) {
+    const y = V().copy(this.grip).applyQuaternion(ship.quat).negate(), z = V(0, 0, 1).applyQuaternion(ship.quat), a = this.t - this.t0; if (V().copy(Z).applyQuaternion(b.q).dot(z) < 0) z.negate(); y.addScaledVector(z, -y.dot(z)).normalize(); y.applyAxisAngle(z, this.wrench || 0);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V().crossVectors(y, z), y, z)); b.q.slerp(q, damp(a < .35 ? 9 : 30, dt)); b.w.copy(ship.w); this.thing.setL(b);
+    const e = V(0, 0, 2).applyQuaternion(ship.quat).add(ship.pos).sub(this.thing.toWorld(b, V(0, MOUTH, 0).add(this.foot))); b.pos.addScaledVector(e, damp(a < .35 ? 9 : 40, dt)); b.v.copy(ship.vel); b.g.position.copy(b.pos); b.g.quaternion.copy(b.q); this.thing.pose(b);
+    if (e.length() < 1.2 && this.gape < this.shown + .002 && a % CHOMP < CHOMP * .45) this.fx.press(this.frames(), dt);
+  }
+  // Each jaw's own frame, standing on the base of the rocket: a matrix from the world into it.
+  frames() { return this.jaws.filter(({ p, j }) => p.alive && j.hp > 0 && p.body).map(({ p }) => { const q = p.body.q.clone().multiply(p.Q); return { m: p.jaw, inv: new THREE.Matrix4().compose(this.thing.on(p, this.foot), q, V(1, 1, 1)).invert() }; }); }
   release(s, b, nose) { s.state = 'free'; s.age = 0; s.v.copy(b.v).addScaledVector(nose, 8).add(V().randomDirection().multiplyScalar(1.6)); s.w.randomDirection().multiplyScalar(.5); const n = this.list.indexOf(s); s.goal = this.others().length && n % 5 > 2 ? 'tug' : n % 5 === 1 && this.prey() ? 'crew' : 'ship'; this.fx.pop(s.p, b.v); this.say('out', this.others().length ? 'Small satellites are out. They want you, the target' + (this.prey() ? ' and the astronauts' : '') : 'Small satellites are out, and they are coming for you'); }
 
   // Someone for a small satellite to bother: the nearest astronaut who isn't already running from something.
@@ -194,8 +210,8 @@ export class Neutron {
       if (s.state === 'dead') { s.p.addScaledVector(s.v, dt); spin(s, dt); if (s.age > 7) s.g.visible = false; continue; }
       s.open = Math.min(1, s.open + dt * (s.age > .7 ? .8 : 0));
       if (s.state === 'cling') {  // holding on to the player's hull, chewing at the tiles
-        cling++; s.p.copy(s.l).applyQuaternion(ship.quat).add(ship.pos); s.q.copy(ship.quat).multiply(s.lq); s.v.copy(ship.vel); if (S.mode === 'play') S.hull -= 1.5 * dt; ship.vel.addScaledVector(V().copy(ship.pos).sub(s.p).normalize(), 1.2 * dt);
-        if (Math.random() < dt * 9) this.fx.spark(s.p, ship.vel); s.shake = S.burn > .55 ? (s.shake || 0) + dt : 0; if (s.shake > .45) { this.kill(s, V().copy(s.p).sub(ship.pos).normalize().multiplyScalar(26).add(ship.vel)); this.fx.say('Shaken off'); } continue;
+        cling++; s.p.copy(s.l); this.fx.warp(s.p); s.p.applyQuaternion(ship.quat).add(ship.pos); s.q.copy(ship.quat).multiply(s.lq); s.v.copy(ship.vel); if (S.mode === 'play') S.hull -= 1.5 * dt; ship.vel.addScaledVector(V().copy(ship.pos).sub(s.p).normalize(), 1.2 * dt);
+        if (Math.random() < dt * 9) this.fx.spark(s.p, ship.vel); if (Math.random() < dt * 1.6) this.fx.nibble(s.p); s.shake = S.burn > .55 ? (s.shake || 0) + dt : 0; if (s.shake > .45) { this.kill(s, V().copy(s.p).sub(ship.pos).normalize().multiplyScalar(26).add(ship.vel)); this.fx.say('Shaken off'); } continue;
       }
       if (s.state === 'tug') {  // thrusting against the target to set it spinning
         const p = s.part; if (!p.alive || !p.body || p.body !== this.thing.main(p.obj) || !this.others().includes(p.obj) || s.p.distanceTo(ship.pos) > 300) { if (s.p.distanceTo(ship.pos) > 300) s.goal = 'ship'; s.state = 'free'; s.part = null; continue; } this.thing.on(p, s.l, s.p); s.q.copy(p.body.q).multiply(p.Q).multiply(s.lq); this.thing.velAt(p.body, s.p, s.v);
