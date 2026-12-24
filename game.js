@@ -15,7 +15,7 @@ import { audio } from './audio.js';
 
 /* ---------- Tuning: change these to change the feel ---------- */
 const TUNE = {
-  magazine: 60, reload: 1.3, rateStart: 6, rateMax: 9.5, spinUp: .7, recoil: 2.6, ridiculousRecoil: 7.5, twist: .035,
+  magazine: 60, reload: 1.3, rateStart: 6, rateMax: 9.5, spinUp: .7, recoil: 2.6, twist: .035,
   turnStiff: 70, turnDamp: 14.5, turnMax: 60, hurtShield: .7,
   accel: 30, drag: 1.15, far: 300, start: { iss: 118, hubble: 44, webb: 52, neutron: 84 }, close: { iss: [28, 64], hubble: [13, 26], webb: [16, 32], neutron: [26, 52] }, shotSpeed: 125, shotMass: .62, shotDamage: 22, slow: .16,
   boost: 95, boostCost: 22, fuelBack: 16,
@@ -109,7 +109,7 @@ addEventListener('resize', resize); resize();
 /* ---------- Game state ---------- */
 // Nose up, dispenser slot facing forward: everything leaves at right angles to the hull.
 const UPRIGHT = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(-1, 0, 0), V(0, 0, -1), V(0, -1, 0)));
-const opts = { recoil: store.get('recoil', 'full'), objects: store.get('objects', ['iss']), mute: store.get('mute', false), sky: store.get('sky', 'day'), clouds: store.get('clouds', 'on') };
+const opts = { objects: store.get('objects', ['iss']), mute: store.get('mute', false), sky: store.get('sky', 'day'), clouds: store.get('clouds', 'on') };
 const S = { mode: 'menu', t: 0 };
 const ship = { pos: V(), vel: V(), quat: new THREE.Quaternion(), w: V(), kick: 0 };
 let shots = [], best = store.get('wishes', 0);
@@ -285,7 +285,7 @@ function shotsFree(dt) {
 function dropBomb() {
   if (S.bomb > 0 || S.live || S.aligned < .97) return; mz.copy(muzzle).applyQuaternion(ship.quat).add(ship.pos); slotN.set(0, 1, 0).applyQuaternion(ship.quat);
   if (shots.length >= NS) shots.shift(); S.live = { p: mz.clone(), v: slotN.clone().multiplyScalar(TUNE.bombSpeed).add(ship.vel), q: ship.quat.clone().multiply(LAY), rs: 1.4, wob: 0, age: 0, bomb: 1, fuse: 0, tick: 0 }; shots.push(S.live); S.bombs++; S.spentSpicy++;
-  ship.vel.addScaledVector(slotN, opts.recoil === 'off' ? 0 : -6); shake(.9); audio.bombAway(); navigator.vibrate?.(40); input.bomb = false;
+  ship.vel.addScaledVector(slotN, -6); shake(.9); audio.bombAway(); navigator.vibrate?.(40); input.bomb = false;
 }
 // An astronaut pried it off: it comes back at where the ship is going to be, so moving away or shooting it both work.
 function throwBack(s) {
@@ -504,7 +504,7 @@ function shoot() {
   if (shots.length >= NS) shots.shift();
   // Straight out of the slot, square to the hull, carrying the ship's own velocity. No steering afterwards.
   shots.push({ p: mz.clone(), v: slotN.clone().multiplyScalar(TUNE.shotSpeed).add(ship.vel), q: ship.quat.clone().multiply(LAY), rs: rnd(-2.2, 2.2), wob: rnd(-.35, .35), age: 0 });
-  const k = opts.recoil === 'ridiculous' ? TUNE.ridiculousRecoil : opts.recoil === 'off' ? 0 : TUNE.recoil;
+  const k = TUNE.recoil;
   ship.vel.addScaledVector(slotN, -k); ship.w.add(tmp.crossVectors(tmp2.copy(mz).sub(ship.pos), tmp3.copy(slotN).multiplyScalar(-k * TUNE.twist / 5))); shake(.12 + k * .04);
   for (let i = 0; i < 5; i++) { const s = rnd(18, 70); smoke.emit(mz.x + slotN.x, mz.y + slotN.y, mz.z + slotN.z, slotN.x * s + rnd(-16, 16), slotN.y * s + rnd(-8, 8), slotN.z * s, rnd(.12, .32), 1.2, 8, .9, .94, 1, .2, 0); }
   glow.emit(mz.x + slotN.x * 2, mz.y + slotN.y * 2, mz.z + slotN.z * 2, 0, 0, 0, .06, 8, 3, 1.5, 1.2, .9, .6);
