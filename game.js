@@ -120,7 +120,7 @@ let shots = [], best = store.get('wishes', 0);
 function reset() {
   for (const o of [glow, smoke, ice, shards, rings]) o.clear(); flash.intensity = 0; thing?.dispose(); thing = null; holeMesh.count = 0; frags.length = fragMesh.count = 0; jets.forEach(j => j.set(0, 0)); basisF.set(0, 0, -1); camera.up.set(0, 1, 0); entry.stop(); crew.clear(); nt.clear(); guests.clear(); wreck.reset(); loose.clear(); plume.group.position.copy(tail).z -= 1; plume.group.quaternion.identity(); setLook(false); setRadar(false); Object.assign(look, { a: 0, b: 0, k: 0 }); beams.forEach(b => b.hide()); blasts.forEach(b => { b.m.visible = false; });
   shots = []; ship.pos.set(0, 0, 0); ship.vel.set(0, 0, 0); ship.w.set(0, 0, 0); ship.quat.copy(UPRIGHT); skin.rotation.z = ROLL;
-  Object.assign(S, { mode: 'play', hull: 100, prop: 100, mag: TUNE.magazine, reload: 0, spin: 0, cool: 0, puffT: 0, aligned: 0, burn: 0, bomb: 0, live: null, inv: 0, slow: 0, deployed: 0, boosted: 0, bombs: 0, spentLinks: 0, spentSpicy: 0, landed: 0, cling: 0, shots: 0, views: 0, time: 0, over: 0 });
+  Object.assign(S, { mode: 'play', flee: false, hull: 100, prop: 100, mag: TUNE.magazine, reload: 0, spin: 0, cool: 0, puffT: 0, aligned: 0, burn: 0, bomb: 0, live: null, inv: 0, slow: 0, deployed: 0, boosted: 0, bombs: 0, spentLinks: 0, spentSpicy: 0, landed: 0, cling: 0, shots: 0, views: 0, time: 0, over: 0 });
 }
 
 /* ---------- Free flight around one object ---------- */
@@ -224,12 +224,12 @@ function flyFree(mx, my, dt) {
   if (mz2 || far < .5) S.range = clamp(hold.length(), 1, TUNE.far); else hold.setLength(S.range); { tmp.copy(focus).add(hold).sub(ship.pos); if (mx || my || mz2 || slip) tmp.copy(basisF).multiplyScalar(mz2 || far < .5 ? 0 : d - S.range); ship.vel.addScaledVector(tmp.multiplyScalar(1.6).clampLength(0, 34), dt); }
   // Boost: the ship lies along its path and lights the engines, while the slot keeps facing the object.
   if (S.burn > .05) {
-    const go = V(0, 0, -1).applyQuaternion(ship.quat), rel = tmp.copy(ship.vel).sub(focusV), side = rel.addScaledVector(basisF, -rel.dot(basisF)).length(); ship.vel.addScaledVector(go, TUNE.boost * S.burn * dt).addScaledVector(basisF, side * side / Math.max(d, 30) * dt);
+    const go = V(0, 0, -1).applyQuaternion(ship.quat), rel = tmp.copy(ship.vel).sub(focusV), side = rel.addScaledVector(basisF, -rel.dot(basisF)).length(); ship.vel.addScaledVector(go, TUNE.boost * S.burn * dt); if (S.flee) S.range = clamp(d, 1, TUNE.far); else ship.vel.addScaledVector(basisF, side * side / Math.max(d, 30) * dt);  // round the object, or straight off when something is after you
     hold.copy(ship.pos).sub(focus).addScaledVector(tmp.copy(ship.vel).sub(focusV), .4); hold.setLength(S.range);
   }
   ship.vel.addScaledVector(push, TUNE.accel * dt);
   // With the stick released the flight computer matches speed with the object.
-  tmp.copy(ship.vel).sub(focusV).multiplyScalar(Math.exp(-TUNE.drag * dt)); ship.vel.copy(focusV).add(tmp); ship.pos.addScaledVector(ship.vel, dt);
+  tmp.copy(ship.vel).sub(focusV).multiplyScalar(Math.exp(-TUNE.drag * (S.flee ? 1 - .55 * S.burn : 1) * dt)); ship.vel.copy(focusV).add(tmp); ship.pos.addScaledVector(ship.vel, dt);
   const pts = [-20, -10, 0, 10, 20].map(z => wreck.warp(V(0, 0, z)).applyQuaternion(ship.quat).add(ship.pos)), hit = thing.shipContact(pts, 4.7, ship, 160);
   if (hit > 1.4 && S.inv <= 0) { const o = thing.bumped; shards.burst(o.at, focusV, 10, 18, .7); for (let i = 0; i < 16; i++) glow.emit(o.at.x, o.at.y, o.at.z, rnd(-26, 26) + focusV.x, rnd(-26, 26) + focusV.y, rnd(-26, 26) + focusV.z, rnd(.3, .9), rnd(.4, 1), 0, 4, 1.8, .6, 1); audio.impact(.8); wreck.dent(o.at, clamp(hit * .07, .12, 1.3), clamp(1.8 + hit * .12, 2, 4.2), hit > 11); if (hit > 12) wreck.bend(V().copy(o.at).sub(ship.pos).applyQuaternion(q1.copy(ship.quat).invert()).setZ(0).normalize().multiplyScalar(-Math.min(.09, hit * .003))); hurt(o.loose ? clamp(hit * 1.7, 3, 34) : clamp(hit * 3.2, 6, 70)); say((o.loose ? 'Hit by debris: ' : 'You bumped the ') + o.p.name.replace(/^(?!S\d|P\d|Dragon|Shuttle|Kibo|Colum|Zar|Zv|Star|Quest|Dest)./, c => c.toLowerCase())); crew.scare(o.at, 22); }
   S.gap = Math.max(0, Math.min(...pts.map(p => thing.clearance(p))) - 4.7); S.hull = Math.min(100, S.hull + .7 * dt);
@@ -601,11 +601,20 @@ const push = V(), basis = new THREE.Matrix4(), bx = V(), by = V(), bz = V(), wan
 // Attitude control: thrusters turn the ship toward the wanted attitude with limited torque,
 // so it has inertia, and the slot's recoil can twist it off target.
 const dq = new THREE.Quaternion(), wv = V(), boostDir = V(1, 0, 0);
+// Boosting with Neutron on your tail: instead of sweeping round the target, the ship points its nose away from Neutron and runs. It leans towards wherever its nose
+// already is, so the engines light at once, unless something is in the way. Move still bends the path.
+const fleeUp = V(), fleeDir = (out, up, k) => out.copy(ship.pos).sub(nt.at).normalize().addScaledVector(up, k).normalize();
+function startFlee() {
+  const nose = V(0, 0, -1).applyQuaternion(ship.quat), side = V(1, 0, 0).applyQuaternion(ship.quat); let best = -1;
+  for (const u of [nose, side, side.clone().negate(), nose.clone().negate()]) { const h = thing.ray(ship.pos, fleeDir(V(), u, .9).multiplyScalar(260).add(ship.pos), 7), room = h && h.body !== nt.body ? h.at.distanceTo(ship.pos) : 260; if (room > best + 20) { best = room; fleeUp.copy(u); } }
+  boostDir.copy(nose);
+}
 // The slot must face the target, so the ship flies as close to the chosen path as that allows. The engines light once it points that way:
 // they used to wait for the path itself, and cut out whenever something fast and close pulled the slot aside.
 const tailTo = V();
 function orient(boosting, dt) {
-  by.copy(aim.dir); if (boosting) bz.copy(boostDir).negate(); else bz.set(0, -1, 0);   // slot to the target; nose up, or along the flight path when boosting
+  by.copy(aim.dir); if (boosting && S.flee) { bz.copy(boostDir).negate(); by.addScaledVector(bz, -by.dot(bz)); if (by.lengthSq() < .04) by.set(0, 1, 0).applyQuaternion(ship.quat).addScaledVector(bz, -tmp3.set(0, 1, 0).applyQuaternion(ship.quat).dot(bz)); by.normalize(); }
+  else if (boosting) bz.copy(boostDir).negate(); else bz.set(0, -1, 0);   // slot to the target; nose up, or along the flight path when boosting
   bz.addScaledVector(by, -bz.dot(by)); const l = bz.length(); if (l < .4) bz.addScaledVector(tmp3.copy(vR).addScaledVector(by, -vR.dot(by)), bz.dot(vR) < 0 ? l - .4 : .4 - l); bz.normalize(); tailTo.copy(bz);
   bx.crossVectors(by, bz).normalize(); basis.makeBasis(bx, by, bz); wantQ.setFromRotationMatrix(basis);
   dq.copy(ship.quat).invert().premultiply(wantQ); if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
@@ -631,7 +640,9 @@ function step(dt) {
   if (game === 'entry') { entry.step(mx, my, dt); return; }
   flyFree(mx, my, dt); if (S.mode !== 'play') return; aimFree(dt);
   const boost = (input.burn || K[' ']) && S.prop > 0 && !(S.dry && S.prop < 15); S.dry = S.prop <= 0 || (S.dry && S.prop < 15);
-  if (Math.hypot(mx, my) > .25) { tmp.copy(vR).multiplyScalar(mx).addScaledVector(vU, my).normalize(); boostDir.lerp(tmp, damp(5, dt)).normalize(); } else if (!boost) boostDir.copy(vR); else boostDir.addScaledVector(basisF, -boostDir.dot(basisF)).normalize();
+  const flee = boost && !nt.biting && (S.flee || nt.after(ship)); if (flee && !S.flee) startFlee(); S.flee = flee;
+  if (flee) { if (Math.hypot(mx, my) > .25) fleeDir(tmp, tmp2.copy(vR).multiplyScalar(mx).addScaledVector(vU, my).normalize(), 1.3); else fleeDir(tmp, fleeUp, .9); boostDir.lerp(tmp, damp(5, dt)).normalize(); }
+  else if (Math.hypot(mx, my) > .25) { tmp.copy(vR).multiplyScalar(mx).addScaledVector(vU, my).normalize(); boostDir.lerp(tmp, damp(5, dt)).normalize(); } else if (!boost) boostDir.copy(vR); else boostDir.addScaledVector(basisF, -boostDir.dot(basisF)).normalize();
   const torque = orient(boost, dt); thrusters(push, torque, dt);
   slotN.set(0, 1, 0).applyQuaternion(ship.quat); S.aligned = slotN.dot(aim.dir); tmp.set(0, 0, 1).applyQuaternion(ship.quat);
   const burning = boost && tmp.dot(tailTo) > (S.burn > .3 ? .15 : .45); S.burn += ((burning ? 1 : 0) - S.burn) * damp(burning ? 6 : 11, dt); audio.engine(S.burn);
