@@ -11,6 +11,7 @@ import { Neutron, PESTS } from './neutron.js';
 import { Particles, Shards, Rings, Beam, buildPlume, buildNinePlume, buildVent } from './fx.js';
 import { Reentry } from './reentry.js';
 import { Crew } from './crew.js';
+import { Radar, TINT, health } from './radar.js';
 import { audio } from './audio.js';
 
 /* ---------- Tuning: change these to change the feel ---------- */
@@ -114,7 +115,7 @@ const S = { mode: 'menu', t: 0 };
 const ship = { pos: V(), vel: V(), quat: new THREE.Quaternion(), w: V(), kick: 0 };
 let shots = [], best = store.get('wishes', 0);
 function reset() {
-  thing?.dispose(); thing = null; holeMesh.count = 0; frags.length = fragMesh.count = 0; jets.forEach(j => j.set(0, 0)); basisF.set(0, 0, -1); camera.up.set(0, 1, 0); entry.stop(); crew.clear(); nt.clear(); setLook(false); Object.assign(look, { a: 0, b: 0, k: 0 }); beams.forEach(b => b.hide()); blasts.forEach(b => { b.m.visible = false; });
+  thing?.dispose(); thing = null; holeMesh.count = 0; frags.length = fragMesh.count = 0; jets.forEach(j => j.set(0, 0)); basisF.set(0, 0, -1); camera.up.set(0, 1, 0); entry.stop(); crew.clear(); nt.clear(); setLook(false); setRadar(false); Object.assign(look, { a: 0, b: 0, k: 0 }); beams.forEach(b => b.hide()); blasts.forEach(b => { b.m.visible = false; });
   shots = []; ship.pos.set(0, 0, 0); ship.vel.set(0, 0, 0); ship.w.set(0, 0, 0); ship.quat.copy(UPRIGHT); skin.rotation.z = ROLL;
   Object.assign(S, { mode: 'play', hull: 100, prop: 100, mag: TUNE.magazine, reload: 0, spin: 0, cool: 0, puffT: 0, aligned: 0, burn: 0, bomb: 0, live: null, inv: 0, slow: 0, deployed: 0, boosted: 0, bombs: 0, spentLinks: 0, spentSpicy: 0, landed: 0, cling: 0, shots: 0, views: 0, time: 0, over: 0 });
 }
@@ -408,6 +409,7 @@ const COACH = [
   { at: 'burn', touch: 'Boost: hold to light the engines and sweep round it, let go to stop. Steer with Move.', desk: 'Boost: hold Space to light the engines and sweep round it. Steer with W A S D, and keep firing.', done: () => S.boosted > .7 },
   { at: 'bomb', touch: 'Spicy Starlink: an explosive one with a red lamp. Point at something, then tap this once.', desk: 'Spicy Starlink: an explosive one with a red lamp. Point at something, then press B.', done: () => S.bombs > 0 },
   { at: 'view', touch: 'View: look around the ship from any side. Tap it again to go back.', desk: 'V lets you drag around the ship to see any side, and V again goes back. Plus and minus zoom.', done: () => S.views > 0 && !look.on },
+  { at: 'radar', touch: 'Radar: Earth goes dark and everything lights up by kind. Tap it again to go back.', desk: 'T is radar: Earth goes dark and everything lights up by kind. T again goes back.', done: () => S.coachT > 1.5 && S.radars > 0 && !radar.on },
   { at: 'slowmo', touch: 'Slow motion is up here. Double-tap the right side to face the station again.', desk: 'Q is slow motion. C turns you back to face the station.', done: () => S.coachT > 6 || S.slowmo }
 ];
 function coachStart(force) { S.coach = force || !store.get('taught', false) ? 0 : -1; S.coachT = 0; document.body.classList.toggle('teaching', S.coach >= 0); }
@@ -476,12 +478,12 @@ const setBurn = on => { input.burn = on; $('burn').classList.toggle('down', on);
 aimDrag(null, $('burn'), () => setBurn(true), () => setBurn(false));
 aimDrag(null, $('bomb'), () => { input.bomb = true; $('bomb').classList.add('down'); }, () => { $('bomb').classList.remove('down'); });
 for (const [id, k] of [['closer', 'closer'], ['back', 'back']]) { $(id).addEventListener('pointerdown', e => { e.preventDefault(); $(id).setPointerCapture?.(e.pointerId); input[k] = true; }); for (const ev of ['pointerup', 'pointercancel']) $(id).addEventListener(ev, () => { input[k] = false; }); }
-$('view').onclick = () => setLook(!look.on); $('zin').onclick = () => setZoom(look.zoom / 1.25); $('zout').onclick = () => setZoom(look.zoom * 1.25);
+$('view').onclick = () => setLook(!look.on); $('radar').onclick = () => setRadar(!radar.on); $('zin').onclick = () => setZoom(look.zoom / 1.25); $('zout').onclick = () => setZoom(look.zoom * 1.25);
 const toggleSlow = () => { S.slowmo = !S.slowmo; $('slowmo').setAttribute('aria-pressed', S.slowmo); }; $('slowmo').onclick = toggleSlow;
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) return; const k = e.key.toLowerCase();
   if (S.mode === 'play' && (k === ' ' || k.startsWith('arrow'))) e.preventDefault();
-  if (!e.repeat) { if (k === 'p' || k === 'escape') S.mode === 'play' ? pause() : S.mode === 'pause' && resume(); if (k === 'm') toggleMute(); if (k === 'q') toggleSlow(); if (k === 'c') { setLook(false); S.center = true; } if (k === 'v' && S.mode === 'play') setLook(!look.on); if (k === '-' || k === '_') setZoom(look.zoom * 1.25); if (k === '=' || k === '+') setZoom(look.zoom / 1.25); if (k === 'b' || k === 'e') input.bomb = true; }
+  if (!e.repeat) { if (k === 'p' || k === 'escape') S.mode === 'play' ? pause() : S.mode === 'pause' && resume(); if (k === 'm') toggleMute(); if (k === 't' && S.mode === 'play' && game === 'orbit') setRadar(!radar.on); if (k === 'q') toggleSlow(); if (k === 'c') { setLook(false); S.center = true; } if (k === 'v' && S.mode === 'play') setLook(!look.on); if (k === '-' || k === '_') setZoom(look.zoom * 1.25); if (k === '=' || k === '+') setZoom(look.zoom / 1.25); if (k === 'b' || k === 'e') input.bomb = true; }
   input.keys[k] = true;
 });
 addEventListener('keyup', e => { input.keys[e.key.toLowerCase()] = false; });
@@ -545,6 +547,23 @@ jet(p, d, v, k = 1) { glow.emit(p.x, p.y, p.z, v.x, v.y, v.z, .1, .9 * k, .4, 2,
   kill(p, v) { boomFx(p, 5, v); shards.burst(p, v, 16, 22, .6, ['#c9a24a', '#22345c', '#d8dade']); audio.impact(.9); shake(.35); navigator.vibrate?.(22); }
 });
 nt.crew = crew; crew.nt = nt;
+
+/* ---------- Radar view ---------- */
+const radar = new Radar(renderer, scene, camera, { center: world.center, radius: 6000, hide: [world.sky, smoke.mesh, ice.mesh, dust, rings, ...jets.map(j => j.group)].flatMap(o => o.isObject3D ? [o] : o.list?.map(x => x.m) || []), keep: [glow.mesh, slStreak, plume.group, nt.plume.group, ...beams.map(b => b.m), ...blasts.map(b => b.m)] });
+function setRadar(on) { if (on === radar.on) return; radar.on = on; $('radar').setAttribute('aria-pressed', on); $('key').hidden = !on; document.body.classList.toggle('radar', on); if (on) { S.radars = (S.radars || 0) + 1; audio.beep(); } }
+// Color everything by what it is, and put a marker on whatever is too small to spot.
+function radarPaint() {
+  radar.begin(); radar.tint(shipMesh, TINT.ship, true); for (const m of [slBody, slPanel]) radar.tint(m, TINT.shot, true); radar.tint(bombLamp, TINT.bomb, true); radar.tint(crew.rope, TINT.crew, true); radar.tint(crew.quilt, TINT.crew, true); radar.tint(holeMesh, TINT.bomb, true); radar.tint(fragMesh, TINT.shot, true); radar.tint(shards.mesh, TINT.debris, true);
+  for (const b of thing.bodies) {
+    const whole = b === thing.main(b.obj) || b.m > 12;
+    for (const p of b.parts) { let c = TINT.debris; if (b.obj === 'neutron') c = whole ? TINT.neutron : c; else if (whole) { let k = p.hp / (p.k.hp * (p.tough || 1)); for (const j of p.joints) if (j.hp > 0) k = Math.min(k, j.hp / j.max); c = health(clamp(k, 0, 1), p.tint ??= new THREE.Color()); } radar.tint(p.node, c); }
+  }
+  for (const a of crew.list) { const c = a.state === 'out' ? TINT.debris : TINT.crew; radar.tint(a.g, c, true); radar.mark(a.p, c, 0); }
+  let loose = 0; if (nt.on) for (const s of nt.list) { const c = s.state === 'dead' ? TINT.debris : TINT.pest; radar.tint(s.g, c, true); if (s.state !== 'dead' && s.state !== 'packed') { loose++; radar.mark(s.p, c, 1); } }
+  if (S.live) radar.mark(S.live.p, TINT.bomb, 2);
+  const people = crew.list.filter(a => a.state !== 'out').length, row = (id, on, n) => { set(id, 'display', on ? '' : 'none'); if (n != null) set(id + 'n', 'text', n); };
+  row('kcrew', people, people); row('kpest', loose, loose); set('kpestl', 'text', loose === 1 ? 'small satellite' : 'small satellites'); set('kcrewl', 'text', people === 1 ? 'astronaut' : 'astronauts'); row('knt', nt.on); row('kbad', thing.bodies.some(b => b.obj !== 'neutron')); row('kbomb', !!S.live);
+}
 
 /* ---------- Re-entry ---------- */
 const entry = new Reentry({ THREE, scene, world, relight, sink: v => { S_sink = v; }, S, ship, shipMesh, skin, hull, muzzle, input, noise, glow, smoke, ice, shards, rings, flash, dust, audio, shake: a => shake(a), hurt, say, banner, finish, bang: (at, v, r) => bang(at, v, r / 95), shots: () => shots, pieces: () => buildObject('iss', DEF, MS), roll: ROLL, NF, touch });
@@ -645,7 +664,7 @@ function visuals(dt, raw) {
   camera.updateProjectionMatrix(); camera.updateMatrixWorld(); world.sky.position.copy(camera.position); if (game === 'entry') entry.lower(world.sky);
   const h = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)); glow.uH.value = smoke.uH.value = ice.uH.value = h;
 }
-function render() { LEVELS[level].bloom ? composer.render() : renderer.render(scene, camera); }
+function render() { if (radar.on && game === 'orbit' && thing) { radarPaint(); radar.render(ship.pos, S.mode === 'pause' ? 0 : 1 / 60); return; } LEVELS[level].bloom ? composer.render() : renderer.render(scene, camera); }
 let last = 0, slowN = 0, frames = 0, acc = 0, warm = 0;
 function advance(raw) {
   let dt = S.slowmo ? raw * TUNE.slow : raw; if (S.slow > 0) { S.slow -= raw; if (S.slow < 1.35) dt *= .3; }  // the flash itself runs at full speed
@@ -685,7 +704,7 @@ function results() {
   $('stats').replaceChildren(...rows.flatMap(([a, b]) => { const x = document.createElement('dt'), y = document.createElement('dd'); x.textContent = a; y.textContent = b; return [x, y]; }));
   $('again').textContent = 'Fly again'; show('end');
 }
-$('skip').onclick = coachEnd; $('next').onclick = coachNext; $('howto').onclick = () => { resume(); if (game === 'entry') { entry.teach(); return; } setLook(false); S.turned = S.moved = S.ranged = S.boosted = S.deployed = S.bombs = S.views = 0; coachStart(true); };
+$('skip').onclick = coachEnd; $('next').onclick = coachNext; $('howto').onclick = () => { resume(); if (game === 'entry') { entry.teach(); return; } setLook(false); S.turned = S.moved = S.ranged = S.boosted = S.deployed = S.bombs = S.views = S.radars = 0; coachStart(true); };
 $('launch').onclick = launchFree; $('entry').onclick = launchEntry; $('pause').onclick = pause; $('resume').onclick = resume; $('restart').onclick = () => { audio.resume(); relaunch(); };
 $('again').onclick = relaunch; $('more').onclick = () => { resume(); S.over = 0; say('No goal now. Break whatever is left.'); };
 $('home').onclick = $('quit').onclick = () => { audio.resume(); audio.vent(0); audio.engine(0); reset(); setGame(''); S.mode = 'menu'; shipMesh.visible = true; menuSky(); $('best').textContent = best ? 'Best ' + NF.format(best) + ' wishes' : ''; show('menu'); };

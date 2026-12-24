@@ -37,8 +37,9 @@ button.go:active{background:var(--hot)}
 #score{font:800 46px/.9 "Saira Extra Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 8px #000a}
 #mult{color:var(--ink);font-weight:700;font-size:21px;min-height:26px;text-shadow:0 1px 6px #000c}
 #crew,#spent,#pests{font-size:17px;text-shadow:0 1px 6px #000c}#spent{font-variant-numeric:tabular-nums}#pests{color:#ffd27a;font-weight:700}.entry :is(#spent,#pests){display:none}
+#spent{margin-top:5px}@media(min-height:521px){.radar #say{top:calc(var(--t) + 238px)}}#key{margin-top:6px;font-size:14px;line-height:1.35;color:var(--dim);text-shadow:0 1px 4px #000}#key div{display:flex;align-items:center;gap:6px}#key b{color:var(--ink);margin-right:-2px}#key i{width:11px;height:11px;flex:none;border:2px solid}#key .hp{width:22px;height:8px;border:0;margin-right:-1px;background:linear-gradient(90deg,#61e7ff,#ffec59,#ff705a)}#key .o{border-radius:50%;color:#9fffaa}#key .d{transform:rotate(45deg) scale(.85);color:#ffcd62}#key .n{color:#ff9ffa;background:currentColor}#key .s{color:#ff6262}
 .sys{position:absolute;right:var(--r);top:var(--t);width:208px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;pointer-events:auto}
-.fly{display:none!important}.free .fly{display:grid!important}.sys .fly{font-size:26px;line-height:1}.sys .wide{width:auto;padding:0 12px;font-size:16px}.sys [aria-pressed=true].wide{background:var(--ink);color:#0b0f15}
+.fly{display:none!important}.free .fly{display:grid!important}.sys .fly{font-size:26px;line-height:1}.sys .wide{width:auto;padding:0 9px;font-size:16px}.sys [aria-pressed=true].wide{background:var(--ink);color:#0b0f15}
 .sys button{width:46px;min-height:46px;padding:0;display:grid;place-items:center}
 .sys svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #mute[aria-pressed=false] .off,#mute[aria-pressed=true] .on{display:none}
@@ -104,15 +105,16 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 34px;margin:0;text-align:
 #loading div{height:4px;width:220px;margin:auto;background:#ffffff2b}#bar{display:block;height:100%;width:0;background:var(--ink);transition:width .3s}
 @media(max-width:440px){#crew,#spent,#pests{font-size:16px}#menu fieldset{gap:3px}#menu legend{width:58px}#menu .seg span{padding:0 7px}}
 @media(max-width:400px){#menu .seg{font-size:15px}#menu .seg span{font-size:15px}#menu legend{width:54px}}
-@media(max-width:400px){#mult{font-size:17px}#crew,#spent,#pests{font-size:15px}.sys{width:190px;gap:6px}.sys button{width:43px;min-height:43px}.sys .wide{padding:0 9px;font-size:14px}}
+@media(max-width:400px){#mult{font-size:17px}#crew,#spent,#pests{font-size:15px}.sys{width:190px;gap:6px}.sys button{width:43px;min-height:43px}.sys .wide{padding:0 7px;font-size:14px}}
 @media(max-height:520px){.teaching :is(#crew,#mult){visibility:hidden}#menu h1{font-size:54px;max-width:none}#menu header p{font-size:17px;margin-top:6px}#menu footer{max-width:560px;gap:8px}.how{display:none}.mid{gap:9px}#endscore{font-size:58px}h2{font-size:38px}dl{grid-template-columns:1fr auto 1fr auto;gap:2px 18px}#ban{top:32%}#bant{font-size:40px!important}#bans{font-size:16px!important}#endscore svg{width:44px;height:44px}#say{top:calc(var(--t) + 52px);max-width:290px}.dist{bottom:var(--b)}.dist button{min-height:42px}.lead{left:calc(var(--l) + 2px);bottom:calc(var(--b) + 160px);width:84px;height:84px}.lead button{font-size:14px}.act{bottom:calc(var(--b) + 6px)}#coach{top:var(--t);left:44%;width:340px}#turnpad{top:44%;right:calc(var(--r) + 110px)}.gauges{width:min(400px,calc(100vw - 330px));left:calc(50% + 47px)}#stick{top:calc(100% - var(--b) - 102px);width:100px;height:100px;margin:-50px}#knob{inset:22px}}
+@media(max-height:520px){#key{position:absolute;left:215px;top:0;margin:0;width:270px;display:flex;flex-wrap:wrap;column-gap:12px;font-size:13px}.teaching #key{display:none}}
 @media(max-height:395px){.lead{left:calc(var(--l) + 106px);bottom:calc(var(--b) + 66px)}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head><body>
 <canvas id="c"></canvas><div id="area"></div>
 <div id="hud">
-  <div class="top"><div id="score">0</div><div id="mult"></div><div id="crew"></div><div id="spent"></div><div id="pests"></div></div>
+  <div class="top"><div id="score">0</div><div id="mult"></div><div id="crew"></div><div id="spent"></div><div id="pests"></div><div id="key" hidden><div id="kbad"><i class="hp"></i>Target, red is weak</div><div id="kcrew"><i class="o"></i><b id="kcrewn"></b><span id="kcrewl"></span></div><div id="kpest"><i class="d"></i><b id="kpestn"></b><span id="kpestl"></span></div><div id="knt"><i class="n"></i>Neutron</div><div id="kbomb"><i class="s"></i>Spicy Starlink</div></div></div>
   <div id="ban"><div id="bant"></div><div id="bans"></div></div>
   <div id="bore"></div>
   <div id="ret"><svg viewBox="0 0 68 68"><path d="M34 6v12M34 50v12M6 34h12M50 34h12M16 22V16h6M46 16h6v6M52 46v6h-6M22 52h-6v-6"/></svg></div>
@@ -128,7 +130,7 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 34px;margin:0;text-align:
   </div>
   <div id="say" role="status"></div>
   <div class="gauges"><div id="hull">Heat tiles <b id="hullv"></b></div><div id="prop"><span id="propn">Fuel</span> <b id="propv"></b></div><div id="mag">Starlinks <b id="magv"></b></div></div>
-  <div class="sys"><button id="zout" class="fly" aria-label="Zoom out">&minus;</button><button id="zin" class="fly" aria-label="Zoom in">+</button><button id="mute" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="off" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button><button id="view" class="fly wide" aria-pressed="false">View</button><button id="slowmo" class="fly wide" aria-pressed="false">Slow-mo</button></div>
+  <div class="sys"><button id="zout" class="fly" aria-label="Zoom out">&minus;</button><button id="zin" class="fly" aria-label="Zoom in">+</button><button id="mute" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="off" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button><button id="radar" class="fly wide" aria-pressed="false">Radar</button><button id="view" class="fly wide" aria-pressed="false">View</button><button id="slowmo" class="fly wide" aria-pressed="false" aria-label="Slow motion">Slow</button></div>
 </div>
 <div id="halo"></div>
 <div id="coach"><b id="coachn"></b><p id="coacht"></p><div><button id="next">Next</button><button id="skip">Close</button></div></div>
